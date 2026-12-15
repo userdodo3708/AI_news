@@ -1,0 +1,368 @@
+"""写入 sources.md 中列为一期（MVP）的 15 个信源。
+
+用法：
+    python scripts/seed_sources.py --dry-run
+    python scripts/seed_sources.py [--enable-from-report ../../docs/source-health-report.json]
+
+规则：
+- 地址与抓取方式均取自 sources.md，不额外编造入口；feed_url 留空的由健康检查脚本自动发现。
+- 新写入的信源默认 enabled=false（未验证不上线）；可用 --enable-from-report 按健康检查结果启用
+  status 为 ok / degraded 的信源。
+- 已存在的同名信源跳过，不覆盖人工调整过的配置。
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
+
+GITHUB_RELEASE_REPOS = [  # 来源：sources.md 第二节「重点仓库建议初始集合」
+    "langchain-ai/langchain",
+    "langchain-ai/langgraph",
+    "run-llama/llama_index",
+    "huggingface/transformers",
+    "vllm-project/vllm",
+    "ggml-org/llama.cpp",
+    "ollama/ollama",
+    "modelcontextprotocol/servers",
+]
+
+# source_type 取值见 schema.sql：paper / official_blog / github / media / community /
+# newsletter / policy / funding / social
+MVP_SOURCES: list[dict] = [
+    # ---- T1 一手来源 ----
+    {
+        "key": "arxiv_cs_ai",
+        "name": "arXiv cs.AI",
+        "source_type": "paper",
+        "homepage_url": "https://rss.arxiv.org/rss/cs.AI",
+        "feed_url": "https://rss.arxiv.org/rss/cs.AI",
+        "fetch_method": "rss",
+        "language": "en",
+        "credibility_tier": 1,
+        "source_weight": 1.0,
+        "fetch_interval_minutes": 1440,
+        "store_full_text": False,
+        "config": {"feed_is_entry": True, "category_hint": "paper"},
+    },
+    {
+        "key": "arxiv_cs_cl",
+        "name": "arXiv cs.CL",
+        "source_type": "paper",
+        "homepage_url": "https://rss.arxiv.org/rss/cs.CL",
+        "feed_url": "https://rss.arxiv.org/rss/cs.CL",
+        "fetch_method": "rss",
+        "language": "en",
+        "credibility_tier": 1,
+        "source_weight": 1.0,
+        "fetch_interval_minutes": 1440,
+        "store_full_text": False,
+        "config": {"feed_is_entry": True, "category_hint": "paper"},
+    },
+    {
+        "key": "arxiv_cs_lg",
+        "name": "arXiv cs.LG",
+        "source_type": "paper",
+        "homepage_url": "https://rss.arxiv.org/rss/cs.LG",
+        "feed_url": "https://rss.arxiv.org/rss/cs.LG",
+        "fetch_method": "rss",
+        "language": "en",
+        "credibility_tier": 1,
+        "source_weight": 1.0,
+        "fetch_interval_minutes": 1440,
+        "store_full_text": False,
+        "config": {"feed_is_entry": True, "category_hint": "paper"},
+    },
+    {
+        "key": "hf_daily_papers",
+        "name": "Hugging Face Daily Papers",
+        "source_type": "paper",
+        "homepage_url": "https://huggingface.co/papers",
+        "feed_url": None,
+        "fetch_method": "html",
+        "language": "en",
+        "credibility_tier": 1,
+        "source_weight": 1.0,
+        "fetch_interval_minutes": 720,
+        "store_full_text": False,
+        "config": {"note": "sources.md 标注 api / html；具体接口上线前用健康检查确认", "category_hint": "paper"},
+    },
+    {
+        "key": "openai_news",
+        "name": "OpenAI News",
+        "source_type": "official_blog",
+        "homepage_url": "https://openai.com/news/",
+        "feed_url": None,
+        "fetch_method": "rss",
+        "language": "en",
+        "credibility_tier": 1,
+        "source_weight": 1.0,
+        "fetch_interval_minutes": 30,
+        "store_full_text": False,
+        "config": {"fallback_fetch_method": "html"},
+    },
+    {
+        "key": "anthropic_news",
+        "name": "Anthropic News",
+        "source_type": "official_blog",
+        "homepage_url": "https://www.anthropic.com/news",
+        "feed_url": None,
+        "fetch_method": "html",
+        "language": "en",
+        "credibility_tier": 1,
+        "source_weight": 1.0,
+        "fetch_interval_minutes": 30,
+        "store_full_text": False,
+        "config": {},
+    },
+    {
+        "key": "deepmind_blog",
+        "name": "Google DeepMind Blog",
+        "source_type": "official_blog",
+        "homepage_url": "https://deepmind.google/discover/blog/",
+        "feed_url": None,
+        "fetch_method": "rss",
+        "language": "en",
+        "credibility_tier": 1,
+        "source_weight": 1.0,
+        "fetch_interval_minutes": 60,
+        "store_full_text": False,
+        "config": {"fallback_fetch_method": "html"},
+    },
+    {
+        "key": "hf_blog",
+        "name": "Hugging Face Blog",
+        "source_type": "official_blog",
+        "homepage_url": "https://huggingface.co/blog",
+        "feed_url": None,
+        "fetch_method": "rss",
+        "language": "en",
+        "credibility_tier": 1,
+        "source_weight": 1.0,
+        "fetch_interval_minutes": 120,
+        "store_full_text": False,
+        "config": {"fallback_fetch_method": "html"},
+    },
+    {
+        "key": "github_releases",
+        "name": "GitHub Releases（重点仓库）",
+        "source_type": "github",
+        "homepage_url": "https://github.com",
+        "feed_url": None,
+        "fetch_method": "github_api",
+        "language": "en",
+        "credibility_tier": 1,
+        "source_weight": 1.0,
+        "fetch_interval_minutes": 120,
+        "store_full_text": False,
+        "config": {
+            "repos": GITHUB_RELEASE_REPOS,
+            "api": "releases",
+            "api_base": "https://api.github.com",
+            "api_version": "2022-11-28",
+            "per_page": 10,
+            "auth_env": "GITHUB_TOKEN",
+            "note": "github.com/robots.txt Disallow: /*.atom$ 禁止 releases.atom，改用 GitHub REST API（Q20）",
+        },
+    },
+    {
+        "key": "github_trending",
+        "name": "GitHub Trending",
+        "source_type": "github",
+        "homepage_url": "https://github.com/trending",
+        "feed_url": None,
+        "fetch_method": "html",
+        "language": "en",
+        "credibility_tier": 1,
+        "source_weight": 1.0,
+        "fetch_interval_minutes": 720,
+        "store_full_text": False,
+        "config": {"note": "sources.md 标注 html / github_api"},
+    },
+    # ---- T2 权威媒体 ----
+    {
+        "key": "jiqizhixin",
+        "name": "机器之心",
+        "source_type": "media",
+        "homepage_url": "https://www.jiqizhixin.com/",
+        "feed_url": None,
+        "fetch_method": "html",
+        "language": "zh",
+        "credibility_tier": 2,
+        "source_weight": 0.7,
+        "fetch_interval_minutes": 60,
+        "store_full_text": False,
+        "config": {},
+    },
+    {
+        "key": "qbitai",
+        "name": "量子位",
+        "source_type": "media",
+        "homepage_url": "https://www.qbitai.com/",
+        "feed_url": None,
+        "fetch_method": "rss",
+        "language": "zh",
+        "credibility_tier": 2,
+        "source_weight": 0.7,
+        "fetch_interval_minutes": 60,
+        "store_full_text": False,
+        "config": {"fallback_fetch_method": "html", "note": "sources.md 标注 rss / html"},
+    },
+    {
+        "key": "techcrunch_ai",
+        "name": "TechCrunch AI",
+        "source_type": "media",
+        "homepage_url": "https://techcrunch.com/category/artificial-intelligence/",
+        "feed_url": None,
+        "fetch_method": "rss",
+        "language": "en",
+        "credibility_tier": 2,
+        "source_weight": 0.7,
+        "fetch_interval_minutes": 60,
+        "store_full_text": False,
+        "config": {"fallback_fetch_method": "html"},
+    },
+    # ---- T3 社区讨论（仅作热度信号）----
+    {
+        "key": "hacker_news",
+        "name": "Hacker News",
+        "source_type": "community",
+        "homepage_url": "https://hacker-news.firebaseio.com/v0/",
+        "feed_url": None,
+        "fetch_method": "api",
+        "language": "en",
+        "credibility_tier": 3,
+        "source_weight": 0.5,
+        "fetch_interval_minutes": 30,
+        "store_full_text": False,
+        "config": {"signals_only": True, "api": "firebase_topstories"},
+    },
+    # ---- T4 个人博客与通讯 ----
+    {
+        "key": "simonwillison",
+        "name": "Simon Willison's Weblog",
+        "source_type": "newsletter",
+        "homepage_url": "https://simonwillison.net/",
+        "feed_url": None,
+        "fetch_method": "rss",
+        "language": "en",
+        "credibility_tier": 4,
+        "source_weight": 0.4,
+        "fetch_interval_minutes": 120,
+        "store_full_text": False,
+        "config": {"fallback_fetch_method": "html"},
+    },
+]
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Seed MVP sources into PostgreSQL")
+    parser.add_argument("--dry-run", action="store_true", help="只打印，不写数据库")
+    parser.add_argument(
+        "--update-existing",
+        action="store_true",
+        help="已存在的同名信源按种子定义更新（含配置/抓取方式；enabled 按健康报告重算）",
+    )
+    parser.add_argument(
+        "--enable-from-report",
+        default=None,
+        help="健康检查报告 JSON 路径；报告中 status 为 ok/degraded 的信源启用，其余保持停用",
+    )
+    args = parser.parse_args()
+
+    if len(MVP_SOURCES) != 15:
+        print(f"ERROR: MVP 信源数量应为 15，当前 {len(MVP_SOURCES)}", file=sys.stderr)
+        return 1
+
+    enabled_keys: set[str] | None = None
+    reported_keys: set[str] = set()
+    if args.enable_from_report:
+        report = json.loads(Path(args.enable_from_report).read_text(encoding="utf-8"))
+        results = report.get("results", [])
+        reported_keys = {item["key"] for item in results if item.get("key")}
+        enabled_keys = {
+            item["key"] for item in results if item.get("status") in ("ok", "degraded")
+        }
+
+    if args.dry_run:
+        for s in MVP_SOURCES:
+            flag = "enabled" if enabled_keys and s["key"] in enabled_keys else "disabled"
+            line = (
+                f"[dry-run] {s['key']:<18} T{s['credibility_tier']} w={s['source_weight']} "
+                f"{flag} {s['homepage_url']}"
+            )
+            print(line)
+        print(f"[dry-run] 共 {len(MVP_SOURCES)} 个信源")
+        return 0
+
+    from sqlalchemy import select
+    from sqlalchemy.exc import SQLAlchemyError
+
+    from app.db.models import Source
+    from app.db.session import SessionLocal
+
+    inserted = 0
+    updated = 0
+    skipped = 0
+    try:
+        with SessionLocal() as db:
+            for s in MVP_SOURCES:
+                existing = db.scalar(select(Source).where(Source.name == s["name"]).limit(1))
+                enabled = s.get("enabled", False)
+                if enabled_keys is not None:
+                    enabled = s["key"] in enabled_keys
+                if existing is not None:
+                    if not args.update_existing:
+                        skipped += 1
+                        continue
+                    existing.homepage_url = s["homepage_url"]
+                    existing.feed_url = s["feed_url"]
+                    existing.fetch_method = s["fetch_method"]
+                    existing.language = s["language"]
+                    existing.credibility_tier = s["credibility_tier"]
+                    existing.source_weight = s["source_weight"]
+                    existing.fetch_interval_minutes = s["fetch_interval_minutes"]
+                    existing.store_full_text = s.get("store_full_text", False)
+                    existing.config = {**s.get("config", {}), "seed_key": s["key"]}
+                    # 部分报告（如 --only 单源检查）未包含的信源保持原有启停状态，避免被误停用
+                    if enabled_keys is None or s["key"] in reported_keys:
+                        existing.enabled = enabled
+                    updated += 1
+                    continue
+                db.add(
+                    Source(
+                        name=s["name"],
+                        source_type=s["source_type"],
+                        homepage_url=s["homepage_url"],
+                        feed_url=s["feed_url"],
+                        fetch_method=s["fetch_method"],
+                        language=s["language"],
+                        credibility_tier=s["credibility_tier"],
+                        source_weight=s["source_weight"],
+                        fetch_interval_minutes=s["fetch_interval_minutes"],
+                        store_full_text=s.get("store_full_text", False),
+                        enabled=enabled,
+                        config={**s.get("config", {}), "seed_key": s["key"]},
+                    )
+                )
+                inserted += 1
+            db.commit()
+    except SQLAlchemyError as exc:
+        print(f"ERROR: 写入数据库失败: {exc}", file=sys.stderr)
+        return 1
+
+    print(
+        f"完成：新增 {inserted} 个，更新 {updated} 个，跳过已存在 {skipped} 个。"
+        "未通过健康检查的信源保持停用，通过后用 --enable-from-report 启用。"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

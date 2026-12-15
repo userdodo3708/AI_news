@@ -1,0 +1,341 @@
+"""Report Agent（DEVELOPMENT_PLAN §6.2.6）：日报/周报基础版 + 带引用问答。
+
+- 日报/周报：从已分析文章生成 Markdown（编号引用 [n]），写 reports/report_citations，状态 reviewing。
+- 问答：调用混合检索 + 强模型，输出带引用回答（§6.5）。
+- 基础版采用确定性模板，避免报告引入原文之外的事实；强模型只用于问答。
+"""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, time, timedelta
+from typing import Any
+from zoneinfo import ZoneInfo
+
+from sqlalchemy import delete, or_, select
+from sqlalchemy.orm import Session
+
+from app.core.config import Settings, get_settings
+from app.core.llm import LLMClient
+from app.db.models import Article, ArticleTopic, Report, ReportCitation, Source
+from app.runtime.context import AgentContext
+from app.runtime.errors import AgentError, AgentNotImplementedError
+from app.runtime.recorder import record_step
+from app.services.search import SearchError, SearchFilters, answer_question
+
+logger = logging.getLogger(__name__)
+
+CATEGORY_LABELS = {
+    "model": "模型发布",
+    "paper": "论文研究",
+    "tool": "工具与产品",
+    "open_source": "开源项目",
+    "funding": "融资动态",
+    "policy": "政策法规",
+    "application": "应用落地",
+    "infra": "基础设施",
+    "research": "研究进展",
+    "other": "其他",
+}
+
+REPORT_TYPE_LABELS = {"daily": "每日简报", "weekly": "周报", "topic": "专题报告", "custom": "定制报告"}
+
+
+@dataclass(frozen=True)
+class ReportArticle:
+    article_id: int
+    title: str
+    url: str
+    summary: str
+    category: str
+    final_score: float
+    published_at: date | None
+    source_name: str
+    credibility_tier: int
+
+
+def resolve_period(report_type: str, params: dict[str, Any], tz_name: str = "Asia/Shanghai") -> tuple[date, date]:
+    """解析报告周期；daily=当天，weekly=最近 7 天。"""
+    today = datetime.now(ZoneInfo(tz_name)).date()
+    start = params.get("period_start")
+    end = params.get("period_end")
+    if isinstance(start, str):
+        start = date.fromisoformat(start)
+    if isinstance(end, str):
+        end = date.fromisoformat(end)
+    if start and end:
+        return start, end
+    if report_type == "weekly":
+        return today - timedelta(days=6), today
+    if report_type == "daily":
+        return today, today
+    return start or today, end or today
+
+
+def _as_date(value: datetime | None) -> date | None:
+    return value.date() if value else None
+
+
+def render_report(
+    report_type: str,
+    start: date,
+    end: date,
+    items: list[ReportArticle],
+) -> tuple[str, str, list[ReportArticle]]:
+    """渲染 Markdown；返回 (标题, 正文, 引用文章列表)。"""
+    label = REPORT_TYPE_LABELS.get(report_type, "报告")
+    if report_type == "daily":
+        title = f"AI Radar 每日简报｜{start.isoformat()}"
+    else:
+        title = f"AI Radar {label}｜{start.isoformat()} ~ {end.isoformat()}"
+    if not items:
+        return title, f"# {title}\n\n本期没有达到分数阈值的资讯。\n", []
+
+    ref_map = {item.article_id: idx for idx, item in enumerate(items, start=1)}
+    unverified = [i for i in items if i.credibility_tier >= 3]
+    verified = [i for i in items if i.credibility_tier < 3]
+    top = verified[: 5 if report_type == "daily" else 8]
+
+    lines = [f"# {title}", "", f"> 覆盖 {len(items)} 篇已分析资讯（周期 {start.isoformat()} ~ {end.isoformat()}）。", ""]
+    lines.append("## 今日要闻" if report_type == "daily" else "## 本周要闻")
+    lines.append("")
+    if top:
+        for idx, item in enumerate(top, start=1):
+            ref = ref_map[item.article_id]
+            score = f"{item.final_score:.2f}"
+            lines.append(
+                f"{idx}. **[{item.title}]({item.url})** —— {item.summary.strip()[:220]}"
+                f"（{CATEGORY_LABELS.get(item.category, item.category)} · {score} 分）[{ref}]"
+            )
+    else:
+        lines.append("- 本期没有 T1/T2 来源的要闻。")
+    lines.append("")
+
+    lines.append("## 分领域速览")
+    lines.append("")
+    seen_categories: set[str] = set()
+    for item in items:
+        if item.category in seen_categories:
+            continue
+        seen_categories.add(item.category)
+        bucket = [i for i in items if i.category == item.category][:5]
+        lines.append(f"### {CATEGORY_LABELS.get(item.category, item.category)}")
+        for entry in bucket:
+            ref = ref_map[entry.article_id]
+            lines.append(f"- [{entry.title}]({entry.url})（{entry.source_name}，{entry.final_score:.2f} 分）[{ref}]")
+        lines.append("")
+
+    if unverified:
+        lines.append("## 待证实")
+        lines.append("")
+        lines.append("> 以下资讯仅有 T3/T4 来源，尚未获得一手来源交叉印证，请谨慎引用。")
+        lines.append("")
+        for item in unverified:
+            ref = ref_map[item.article_id]
+            lines.append(f"- [{item.title}]({item.url})（{item.source_name}，T{item.credibility_tier}）[{ref}]")
+        lines.append("")
+
+    lines.append("## 引用列表")
+    lines.append("")
+    for item in items:
+        published = item.published_at.isoformat() if item.published_at else "日期未知"
+        lines.append(
+            f"[{ref_map[item.article_id]}] [{item.title}]({item.url}) — {item.source_name}"
+            f"（T{item.credibility_tier}）— {published}"
+        )
+    lines.append("")
+    return title, "\n".join(lines), items
+
+
+class ReportAgent:
+    name = "report"
+
+    def __init__(self, *, settings: Settings | None = None, llm: Any = None, embeddings: Any = None) -> None:
+        self.settings = settings or get_settings()
+        self.llm = llm or LLMClient(self.settings)
+        self.embeddings = embeddings
+
+    def run(self, ctx: AgentContext, action: str = "generate_report", **_: Any) -> dict[str, Any]:
+        if action == "qa":
+            return self._qa(ctx)
+        if action in ("generate_report", "daily_report", "weekly_report"):
+            params = dict(ctx.params or {})
+            if action == "daily_report":
+                params["report_type"] = "daily"
+            elif action == "weekly_report":
+                params["report_type"] = "weekly"
+            return self._generate(ctx, params)
+        raise AgentNotImplementedError(f"report 不支持动作 {action!r}")
+
+    # ------------------------------------------------------------------ report
+    def _generate(self, ctx: AgentContext, params: dict[str, Any]) -> dict[str, Any]:
+        if ctx.db is None:
+            raise AgentError("数据库会话不可用")
+        db = ctx.db
+        report_type = str(params.get("report_type") or "daily")
+        if report_type not in REPORT_TYPE_LABELS:
+            report_type = "daily"
+        start, end = resolve_period(report_type, params, self.settings.app_timezone)
+        min_score = float(params.get("min_score") or 40)
+        topic_id = params.get("topic_id")
+        topic_id = int(topic_id) if topic_id else None
+
+        rows = self._select_articles(db, start, end, min_score, topic_id)
+        items = [
+            ReportArticle(
+                article_id=int(article.id),
+                title=article.title,
+                url=article.url,
+                summary=article.summary,
+                category=article.category or "other",
+                final_score=float(article.final_score or 0),
+                published_at=_as_date(article.published_at or article.analyzed_at),
+                source_name=source.name,
+                credibility_tier=int(source.credibility_tier),
+            )
+            for article, source in rows
+        ]
+        title, content, cited = render_report(report_type, start, end, items)
+
+        report = db.scalar(
+            select(Report)
+            .where(
+                Report.report_type == report_type,
+                Report.period_start == start,
+                Report.period_end == end,
+                Report.status.in_(("draft", "reviewing")),
+            )
+            .order_by(Report.id.desc())
+        )
+        if report is None:
+            report = Report(
+                report_type=report_type,
+                title=title[:300],
+                period_start=start,
+                period_end=end,
+                topic_id=topic_id,
+                content_md=content,
+                status="reviewing",
+                agent_run_id=ctx.run_id,
+            )
+            db.add(report)
+            db.flush()
+        else:
+            report.title = title[:300]
+            report.content_md = content
+            report.status = "reviewing"
+            report.agent_run_id = ctx.run_id
+            report.topic_id = topic_id
+            db.execute(delete(ReportCitation).where(ReportCitation.report_id == report.id))
+
+        for idx, item in enumerate(cited, start=1):
+            db.add(ReportCitation(report_id=report.id, ref_no=idx, article_id=item.article_id))
+        db.commit()
+
+        record_step(
+            db,
+            ctx.run_id,
+            agent_name="report",
+            tool_name="generate_report",
+            input={
+                "report_type": report_type,
+                "period_start": start.isoformat(),
+                "period_end": end.isoformat(),
+                "min_score": min_score,
+                "topic_id": topic_id,
+            },
+            output={
+                "report_id": report.id,
+                "status": report.status,
+                "articles": len(items),
+                "citations": len(cited),
+            },
+        )
+        ctx.step_no += 1
+        return {
+            "report_id": report.id,
+            "report_type": report_type,
+            "period_start": start.isoformat(),
+            "period_end": end.isoformat(),
+            "status": report.status,
+            "articles": len(items),
+            "citations": len(cited),
+            "title": report.title,
+        }
+
+    def _select_articles(
+        self, db: Session, start: date, end: date, min_score: float, topic_id: int | None
+    ) -> list[tuple[Article, Source]]:
+        tz = ZoneInfo(self.settings.app_timezone)
+        start_dt = datetime.combine(start, time.min, tzinfo=tz).astimezone(UTC)
+        end_dt = datetime.combine(end, time.max, tzinfo=tz).astimezone(UTC)
+        stmt = (
+            select(Article, Source)
+            .join(Source, Source.id == Article.source_id)
+            .where(
+                Article.status.in_(("analyzed", "reviewed")),
+                Article.duplicate_of.is_(None),
+                or_(
+                    Article.published_at.between(start_dt, end_dt),
+                    Article.analyzed_at.between(start_dt, end_dt),
+                ),
+                Article.final_score >= min_score,
+            )
+            .order_by(Article.final_score.desc(), Article.published_at.desc(), Article.id.desc())
+            .limit(30)
+        )
+        if topic_id:
+            stmt = stmt.where(
+                Article.id.in_(select(ArticleTopic.article_id).where(ArticleTopic.topic_id == topic_id))
+            )
+        return [(row[0], row[1]) for row in db.execute(stmt).all()]
+
+    # ---------------------------------------------------------------------- qa
+    def _qa(self, ctx: AgentContext) -> dict[str, Any]:
+        if ctx.db is None:
+            raise AgentError("数据库会话不可用")
+        params = ctx.params or {}
+        question = str(params.get("question") or ctx.goal or "").strip()
+        filters = SearchFilters(
+            category=params.get("category"),
+            source_id=int(params["source_id"]) if params.get("source_id") else None,
+            topic_id=int(params["topic_id"]) if params.get("topic_id") else None,
+            entity_id=int(params["entity_id"]) if params.get("entity_id") else None,
+            date_from=params.get("date_from"),
+            date_to=params.get("date_to"),
+            min_score=float(params["min_score"]) if params.get("min_score") is not None else None,
+        )
+        try:
+            result = answer_question(
+                ctx.db,
+                self.settings,
+                self.llm,
+                question,
+                filters=filters,
+                top_k=int(params.get("top_k") or 8),
+                embeddings=self.embeddings,
+            )
+        except SearchError as exc:
+            raise AgentError(str(exc)) from exc
+        ctx.tokens_used += int(result["tokens_in"]) + int(result["tokens_out"])
+        record_step(
+            ctx.db,
+            ctx.run_id,
+            agent_name="report",
+            tool_name="qa",
+            input={
+                "question": question,
+                "top_k": int(params.get("top_k") or 8),
+                "filters": {k: v for k, v in params.items() if k in ("category", "source_id", "topic_id", "entity_id", "min_score")},
+            },
+            output={
+                "retrieved": result["retrieved"],
+                "citations": len(result["citations"]),
+                "answer_chars": len(result["answer"]),
+            },
+            tokens_in=int(result["tokens_in"]),
+            tokens_out=int(result["tokens_out"]),
+        )
+        ctx.step_no += 1
+        return result

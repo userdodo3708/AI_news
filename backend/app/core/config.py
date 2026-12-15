@@ -1,0 +1,159 @@
+# ruff: noqa: E501
+"""应用配置。
+
+全部配置来自环境变量（或本地 .env），密钥不落库、不入库仓库。
+模型名、Embedding、评分与热度版本均在此集中声明，参见 docs/review-decisions.md。
+"""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from typing import Literal
+
+from pydantic import BaseModel
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+LLMTier = Literal["small", "medium", "strong"]
+
+
+class LLMConfig(BaseModel):
+    """单个模型档位的连接配置（来自 LLM_<TIER>_* 环境变量）。"""
+
+    provider: str = ""
+    model: str = ""
+    api_key: str | None = None
+    base_url: str | None = None
+
+    @property
+    def configured(self) -> bool:
+        return bool(self.provider and self.model)
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=(".env", "../.env", "../../.env"),
+        env_file_encoding="utf-8",
+        extra="ignore",
+        case_sensitive=False,
+    )
+
+    # ---- 基础 ----
+    app_name: str = "AI Radar"
+    app_env: Literal["development", "test", "production"] = "development"
+    app_timezone: str = "Asia/Shanghai"  # Q15
+    log_level: str = "INFO"
+    # 前端跨域来源（逗号分隔）；生产按实际域名收紧
+    cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
+
+    # ---- 数据库 / Redis ----
+    database_url: str = "postgresql+psycopg://airadar@localhost:5432/airadar"
+    redis_url: str = "redis://localhost:6379/0"
+
+    # ---- 对象存储（Q7 / Q16）----
+    s3_endpoint_url: str | None = None  # 开发环境为 http://localhost:9000（MinIO）
+    s3_access_key: str | None = None
+    s3_secret_key: str | None = None
+    s3_bucket: str = "ai-radar-snapshots"
+    s3_region: str = "us-east-1"
+    s3_snapshot_retention_days: int = 180
+
+    # ---- Embedding（Q3：自托管 bge-m3，1024 维）----
+    embedding_provider: str = "tei"
+    embedding_model: str = "BAAI/bge-m3"
+    embedding_dim: int = 1024
+    embedding_base_url: str | None = None
+    embedding_api_key: str | None = None
+
+    # ---- LLM 三档路由（Q2）----
+    llm_small_provider: str = ""
+    llm_small_model: str = ""
+    llm_small_api_key: str | None = None
+    llm_small_base_url: str | None = None
+
+    llm_medium_provider: str = ""
+    llm_medium_model: str = ""
+    llm_medium_api_key: str | None = None
+    llm_medium_base_url: str | None = None
+
+    llm_strong_provider: str = ""
+    llm_strong_model: str = ""
+    llm_strong_api_key: str | None = None
+    llm_strong_base_url: str | None = None
+
+    # ---- 认证（Q6）----
+    jwt_secret: str = "change-me-in-production"
+    jwt_algorithm: str = "HS256"
+    jwt_access_ttl_minutes: int = 30
+    jwt_refresh_ttl_days: int = 7
+
+    # ---- 可观测性（Q8）----
+    langfuse_host: str | None = None
+    langfuse_public_key: str | None = None
+    langfuse_secret_key: str | None = None
+
+    # ---- 告警（Q10）----
+    alert_webhook_url: str | None = None
+
+    # ---- 外部 API 凭据（Q20：GitHub Releases 走 REST API）----
+    github_token: str | None = None  # 只读细粒度 Token 即可；匿名仅 60 次/小时/IP，认证后 5000 次/小时
+
+    # ---- 采集合规 ----
+    user_agent: str = "AIRadarBot/0.1 (+contact-pending)"  # 上线前替换为真实联系方式（见 Q10 的地址提供方式）
+    robots_cache_hours: int = 24
+    default_domain_concurrency: int = 1
+    default_request_interval_seconds: float = 1.0
+    source_max_consecutive_failures: int = 5
+
+    # ---- 版本化配置（Q5）----
+    scoring_version: str = "scoring_v1"
+    heat_formula_version: str = "heat_v1"
+    detector_version: str = "detector_v1"
+
+    # ---- Agent 默认预算（见 DEVELOPMENT_PLAN §6.1）----
+    orchestrator_max_steps: int = 6
+    worker_max_steps: int = 12
+    collector_max_steps: int = 20
+    default_token_budget: int = 60_000
+    llm_max_retries: int = 3
+
+    # ---- LangGraph 检查点（postgres = agent_runs.checkpoint + checkpointer 表；memory 仅测试）----
+    checkpoint_backend: Literal["postgres", "memory"] = "postgres"
+
+    # ---- Collector 默认值 ----
+    collector_max_items_per_source: int = 50
+    simhash_max_distance: int = 3
+    simhash_window_days: int = 7
+    html_max_article_links: int = 10
+
+    # ---- Analyst 默认值（DEVELOPMENT_PLAN §6.2.3 / §6.4 / §6.5）----
+    analyst_batch_limit: int = 20
+    analyst_screen_max_chars: int = 1500
+    analyst_max_content_chars: int = 12000
+    analyst_screen_min_quality: int = 30
+    chunk_size_chars: int = 800
+    chunk_overlap_chars: int = 100
+    l4_duplicate_threshold: float = 0.95
+
+    # ---- 质量流程（Q17）----
+    human_spot_check_daily: int = 10
+    report_auto_publish: bool = False
+
+    # ---- Webhook 回调 ----
+    webhook_signing_secret: str | None = None
+
+    def llm(self, tier: LLMTier) -> LLMConfig:
+        return LLMConfig(
+            provider=getattr(self, f"llm_{tier}_provider"),
+            model=getattr(self, f"llm_{tier}_model"),
+            api_key=getattr(self, f"llm_{tier}_api_key"),
+            base_url=getattr(self, f"llm_{tier}_base_url"),
+        )
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [item.strip() for item in self.cors_origins.split(",") if item.strip()]
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    return Settings()

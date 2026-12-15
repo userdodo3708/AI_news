@@ -1,0 +1,294 @@
+"""阶段 1 集成测试（真实 PostgreSQL + FakeLLM/FakeEmbeddings）：
+混合检索（关键词 + 向量 RRF）→ 日报生成 → Reviewer 引用/证据校验 → 问答引用 → 读取 API。
+"""
+
+from __future__ import annotations
+
+import hashlib
+import math
+import random
+import uuid
+from datetime import UTC, datetime
+from types import SimpleNamespace
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import delete, select, text
+
+from app.agents.report import ReportAgent
+from app.agents.reviewer import ReviewerAgent
+from app.core.config import Settings
+from app.db.models import (
+    AgentRun,
+    Article,
+    ArticleChunk,
+    RawDocument,
+    Report,
+    ReportCitation,
+    Review,
+    Source,
+)
+from app.db.session import SessionLocal, get_db
+from app.main import app as fastapi_app
+from app.pipeline.url import url_hash
+from app.runtime.context import AgentContext
+from app.services.runs import create_run
+from app.services.search import SearchFilters, hybrid_search
+from tests.fakes import FakeLLM, text_response
+
+pytestmark = pytest.mark.db
+
+
+def _fake_vector(text: str, *, model_token: bool) -> list[float]:
+    seed = "model" if model_token else "other"
+    rnd = random.Random(hashlib.sha256(seed.encode()).hexdigest())
+    vec = [rnd.gauss(0.0, 1.0) for _ in range(1024)]
+    norm = math.sqrt(sum(x * x for x in vec)) or 1.0
+    return [x / norm for x in vec]
+
+
+class FakeEmbeddings:
+    def embed_texts(self, texts: list[str], *, batch_size: int = 8) -> list[list[float]]:
+        return [_fake_vector(t, model_token="模型" in t) for t in texts]
+
+    def embed_query(self, text: str) -> list[float]:
+        return _fake_vector(text, model_token="模型" in text)
+
+
+def _settings() -> Settings:
+    return Settings(
+        _env_file=None,
+        app_timezone="Asia/Shanghai",
+        embedding_model="bge-m3",
+        embedding_dim=1024,
+        default_token_budget=60_000,
+    )
+
+
+@pytest.fixture
+def phase1_env():
+    key = f"p1{uuid.uuid4().hex[:8]}"
+    now = datetime.now(UTC)
+    with SessionLocal() as db:
+        source_t1 = Source(
+            name=f"T1 Source {key}",
+            source_type="official_blog",
+            homepage_url=f"https://{key}.t1.example.com",
+            fetch_method="rss",
+            language="zh",
+            credibility_tier=1,
+            source_weight=1.0,
+            fetch_interval_minutes=60,
+            store_full_text=False,
+            enabled=True,
+            config={"seed_key": key},
+        )
+        source_t3 = Source(
+            name=f"T3 Source {key}",
+            source_type="community",
+            homepage_url=f"https://{key}.t3.example.com",
+            fetch_method="rss",
+            language="zh",
+            credibility_tier=3,
+            source_weight=0.5,
+            fetch_interval_minutes=60,
+            store_full_text=False,
+            enabled=True,
+            config={"seed_key": key},
+        )
+        db.add_all([source_t1, source_t3])
+        db.commit()
+        db.refresh(source_t1)
+        db.refresh(source_t3)
+
+        def add_article(source: Source, title: str, content: str, score: float) -> int:
+            url = f"https://{key}.example.com/{uuid.uuid4().hex[:8]}"
+            doc = RawDocument(
+                source_id=source.id,
+                url=url,
+                canonical_url=url,
+                url_hash=url_hash(url),
+                title=title,
+                published_at=now,
+                fetched_at=now,
+                http_status=200,
+                raw_meta={"summary": content[:120]},
+            )
+            db.add(doc)
+            db.flush()
+            article = Article(
+                raw_document_id=doc.id,
+                source_id=source.id,
+                url=url,
+                title=title,
+                summary=f"{title} 摘要",
+                summary_zh=f"{title} 中文摘要",
+                key_points=[{"point": "要点", "evidence": content[:40]}],
+                category="model",
+                tags=["llm"],
+                importance_score=80,
+                novelty_score=70,
+                credibility_score=95 if source.credibility_tier == 1 else 55,
+                final_score=score,
+                status="analyzed",
+                analyzed_at=now,
+            )
+            db.add(article)
+            db.flush()
+            chunk = ArticleChunk(
+                article_id=article.id,
+                chunk_index=0,
+                content=content,
+                token_count=len(content) // 4,
+                embedding=_fake_vector(content, model_token="模型" in content),
+                embedding_model="bge-m3",
+            )
+            db.add(chunk)
+            db.flush()
+            db.execute(
+                text("UPDATE article_chunks SET tsv = to_tsvector('simple', :tok) WHERE id = :cid"),
+                {"tok": content, "cid": chunk.id},
+            )
+            db.commit()
+            return article.id
+
+        good_id = add_article(
+            source_t1,
+            f"模型发布 {key}",
+            "模型发布：OpenAI 发布新模型，推理能力提升，支持工具调用。",
+            82.0,
+        )
+        unverified_id = add_article(
+            source_t3,
+            f"社区传闻 {key}",
+            "社区传闻：某团队将开源新的智能体框架，尚未获得官方确认。",
+            55.0,
+        )
+    yield SimpleNamespace(
+        key=key,
+        source_t1=source_t1.id,
+        source_t3=source_t3.id,
+        good_id=good_id,
+        unverified_id=unverified_id,
+    )
+
+    with SessionLocal() as db:
+        run_ids = [r[0] for r in db.execute(select(AgentRun.id).where(AgentRun.goal.like(f"%{key}%"))).all()]
+        report_ids = (
+            [r[0] for r in db.execute(select(Report.id).where(Report.agent_run_id.in_(run_ids))).all()]
+            if run_ids
+            else []
+        )
+        article_ids = [r[0] for r in db.execute(select(Article.id).where(Article.title.like(f"%{key}%"))).all()]
+        if report_ids:
+            db.execute(delete(Review).where(Review.target_type == "report", Review.target_id.in_(report_ids)))
+            db.execute(delete(Report).where(Report.id.in_(report_ids)))
+        if article_ids:
+            db.execute(delete(Review).where(Review.target_type == "article", Review.target_id.in_(article_ids)))
+            db.execute(delete(Article).where(Article.id.in_(article_ids)))
+        db.execute(delete(RawDocument).where(RawDocument.url.like(f"%{key}%")))
+        db.execute(delete(Source).where(Source.name.like(f"%{key}%")))
+        if run_ids:
+            db.execute(delete(AgentRun).where(AgentRun.id.in_(run_ids)))
+        db.commit()
+
+
+def _ctx(db, run_id: int, params: dict) -> AgentContext:
+    return AgentContext(
+        agent_name="report",
+        goal="阶段1测试",
+        run_id=run_id,
+        token_budget=60_000,
+        max_steps=40,
+        params=params,
+        db=db,
+    )
+
+
+def test_phase1_search_report_review_qa_and_api(phase1_env):
+    settings = _settings()
+    embeddings = FakeEmbeddings()
+    with SessionLocal() as db:
+        result = hybrid_search(
+            db,
+            settings,
+            "模型发布",
+            filters=SearchFilters(source_id=phase1_env.source_t1),
+            top_k=3,
+            embeddings=embeddings,
+        )
+        assert result["results"] and result["vector_ok"] is True
+        assert result["results"][0]["article_id"] == phase1_env.good_id
+        assert int(result["results"][0]["article_id"]) == phase1_env.good_id
+
+        run = create_run(db, goal=f"阶段1报告 {phase1_env.key}", trigger_type="user", settings=settings)
+        run.status = "running"
+        db.commit()
+        report_agent = ReportAgent(settings=settings, llm=FakeLLM([]), embeddings=embeddings)
+        out = report_agent.run(_ctx(db, run.id, {"report_type": "daily", "min_score": 40}), action="generate_report")
+        assert out["report_id"] and out["articles"] >= 2 and out["citations"] >= 2
+        report = db.get(Report, out["report_id"])
+        assert report.status == "reviewing"
+        assert str(phase1_env.key) in report.title or "每日简报" in report.title
+        assert f"模型发布 {phase1_env.key}" in report.content_md
+        citations = db.scalars(
+            select(ReportCitation).where(ReportCitation.report_id == report.id).order_by(ReportCitation.ref_no)
+        ).all()
+        citation_ids = [c.article_id for c in citations]
+        assert phase1_env.good_id in citation_ids and phase1_env.unverified_id in citation_ids
+        assert "## 待证实" in report.content_md
+
+        reviewer = ReviewerAgent(settings=settings)
+        reviewed = reviewer.run(
+            _ctx(
+                db,
+                run.id,
+                {"target_type": "report", "target_id": report.id, "check_types": ["citation_check", "dedup_check"]},
+            ),
+            action="review",
+        )
+        assert reviewed["verdict"] == "pass" and report.status == "reviewing"
+        assert db.scalar(select(Review.id).where(Review.target_id == report.id)) is not None
+
+        qa_llm = FakeLLM([text_response("根据资料，模型发布了新能力[1]。", tokens_in=20, tokens_out=8)])
+        qa_agent = ReportAgent(settings=settings, llm=qa_llm, embeddings=embeddings)
+        qa = qa_agent.run(
+            _ctx(
+                db,
+                run.id,
+                {"question": "模型发布了什么能力", "top_k": 3, "source_id": phase1_env.source_t1},
+            ),
+            action="qa",
+        )
+        assert qa["citations"] and qa["citations"][0]["article_id"] == phase1_env.good_id
+        assert "[1]" in qa["answer"]
+
+        # 读取 API（真实 PG，覆盖 articles/sources/reports/reviews）
+        def override_db():
+            with SessionLocal() as session:
+                yield session
+
+        fastapi_app.dependency_overrides[get_db] = override_db
+        try:
+            client = TestClient(fastapi_app)
+            articles = client.get("/api/v1/articles", params={"source_id": phase1_env.source_t1})
+            assert articles.status_code == 200 and articles.json()["total"] >= 1
+            detail = client.get(f"/api/v1/articles/{phase1_env.good_id}")
+            assert detail.status_code == 200 and detail.json()["key_points"]
+            sources = client.get("/api/v1/sources")
+            assert sources.status_code == 200 and sources.json()["total"] >= 2
+            report_resp = client.get(f"/api/v1/reports/{report.id}")
+            assert report_resp.status_code == 200 and report_resp.json()["citations"]
+            pending = client.get("/api/v1/reviews/pending")
+            assert pending.status_code == 200 and isinstance(pending.json()["reports"], list)
+        finally:
+            fastapi_app.dependency_overrides.clear()
+
+        # 悬空引用 → Reviewer fail，报告置 rejected
+        report.content_md = "# 坏报告\n\n只有一个悬空引用[99]。"
+        db.commit()
+        bad = reviewer.run(
+            _ctx(db, run.id, {"target_type": "report", "target_id": report.id, "check_types": ["citation_check"]}),
+            action="review",
+        )
+        assert bad["verdict"] == "fail" and report.status == "rejected"

@@ -1,0 +1,488 @@
+{
+  "checked_at": "2026-12-14T13:27:58.798196+00:00",
+  "user_agent": "AIRadarBot/0.1 (+contact-pending)",
+  "summary": {
+    "ok": 14,
+    "degraded": 1,
+    "blocked": 0,
+    "broken": 0
+  },
+  "results": [
+    {
+      "key": "arxiv_cs_ai",
+      "name": "arXiv cs.AI",
+      "fetch_method": "rss",
+      "homepage_url": "https://rss.arxiv.org/rss/cs.AI",
+      "credibility_tier": 1,
+      "checks": {
+        "robots": {
+          "allowed": true,
+          "note": "robots.txt HTTP 404，视为无限制"
+        },
+        "feed_robots": {
+          "allowed": true,
+          "note": "robots.txt HTTP 404，视为无限制"
+        },
+        "rss": {
+          "target_url": "https://rss.arxiv.org/rss/cs.AI",
+          "http_status": 200,
+          "items": 381,
+          "latest_published": "Mon, 14 Dec 2026 00:00:00 -0500",
+          "coverage": {
+            "title": 1.0,
+            "link": 1.0,
+            "published": 1.0
+          },
+          "bozo": false,
+          "bozo_error": null,
+          "ok": true,
+          "degraded": false
+        }
+      },
+      "discovered_feed_url": "https://rss.arxiv.org/rss/cs.AI",
+      "status": "ok"
+    },
+    {
+      "key": "arxiv_cs_cl",
+      "name": "arXiv cs.CL",
+      "fetch_method": "rss",
+      "homepage_url": "https://rss.arxiv.org/rss/cs.CL",
+      "credibility_tier": 1,
+      "checks": {
+        "robots": {
+          "allowed": true,
+          "note": "robots.txt HTTP 404，视为无限制"
+        },
+        "feed_robots": {
+          "allowed": true,
+          "note": "robots.txt HTTP 404，视为无限制"
+        },
+        "rss": {
+          "target_url": "https://rss.arxiv.org/rss/cs.CL",
+          "http_status": 200,
+          "items": 149,
+          "latest_published": "Mon, 14 Dec 2026 00:00:00 -0500",
+          "coverage": {
+            "title": 1.0,
+            "link": 1.0,
+            "published": 1.0
+          },
+          "bozo": false,
+          "bozo_error": null,
+          "ok": true,
+          "degraded": false
+        }
+      },
+      "discovered_feed_url": "https://rss.arxiv.org/rss/cs.CL",
+      "status": "ok"
+    },
+    {
+      "key": "arxiv_cs_lg",
+      "name": "arXiv cs.LG",
+      "fetch_method": "rss",
+      "homepage_url": "https://rss.arxiv.org/rss/cs.LG",
+      "credibility_tier": 1,
+      "checks": {
+        "robots": {
+          "allowed": true,
+          "note": "robots.txt HTTP 404，视为无限制"
+        },
+        "feed_robots": {
+          "allowed": true,
+          "note": "robots.txt HTTP 404，视为无限制"
+        },
+        "rss": {
+          "target_url": "https://rss.arxiv.org/rss/cs.LG",
+          "http_status": 200,
+          "items": 360,
+          "latest_published": "Mon, 14 Dec 2026 00:00:00 -0500",
+          "coverage": {
+            "title": 1.0,
+            "link": 1.0,
+            "published": 1.0
+          },
+          "bozo": false,
+          "bozo_error": null,
+          "ok": true,
+          "degraded": false
+        }
+      },
+      "discovered_feed_url": "https://rss.arxiv.org/rss/cs.LG",
+      "status": "ok"
+    },
+    {
+      "key": "hf_daily_papers",
+      "name": "Hugging Face Daily Papers",
+      "fetch_method": "html",
+      "homepage_url": "https://huggingface.co/papers",
+      "credibility_tier": 1,
+      "checks": {
+        "robots": {
+          "allowed": true,
+          "note": "robots 允许"
+        },
+        "html": {
+          "http_status": 200,
+          "title": "Daily Papers - Hugging Face",
+          "text_length": 5227,
+          "final_url": "https://huggingface.co/papers",
+          "ok": true
+        }
+      },
+      "discovered_feed_url": null,
+      "status": "ok"
+    },
+    {
+      "key": "openai_news",
+      "name": "OpenAI News",
+      "fetch_method": "rss",
+      "homepage_url": "https://openai.com/news/",
+      "credibility_tier": 1,
+      "checks": {
+        "robots": {
+          "allowed": true,
+          "note": "robots 允许"
+        },
+        "homepage_http_status": 200,
+        "feed_robots": {
+          "allowed": true,
+          "note": "robots 允许"
+        },
+        "rss": {
+          "target_url": "https://openai.com/news/rss.xml",
+          "http_status": 200,
+          "items": 1459,
+          "latest_published": "Wed, 31 Oct 2018 07:00:00 GMT",
+          "coverage": {
+            "title": 1.0,
+            "link": 1.0,
+            "published": 1.0
+          },
+          "bozo": false,
+          "bozo_error": null,
+          "ok": true,
+          "degraded": false
+        }
+      },
+      "discovered_feed_url": "https://openai.com/news/rss.xml",
+      "status": "ok"
+    },
+    {
+      "key": "anthropic_news",
+      "name": "Anthropic News",
+      "fetch_method": "html",
+      "homepage_url": "https://www.anthropic.com/news",
+      "credibility_tier": 1,
+      "checks": {
+        "robots": {
+          "allowed": true,
+          "note": "robots 允许"
+        },
+        "html": {
+          "http_status": 200,
+          "title": "Newsroom \\ Anthropic",
+          "text_length": 15890,
+          "final_url": "https://www.anthropic.com/news",
+          "ok": true
+        }
+      },
+      "discovered_feed_url": null,
+      "status": "ok"
+    },
+    {
+      "key": "deepmind_blog",
+      "name": "Google DeepMind Blog",
+      "fetch_method": "rss",
+      "homepage_url": "https://deepmind.google/discover/blog/",
+      "credibility_tier": 1,
+      "checks": {
+        "robots": {
+          "allowed": true,
+          "note": "robots 允许"
+        },
+        "homepage_http_status": 200,
+        "feed_robots": {
+          "allowed": true,
+          "note": "robots 允许"
+        },
+        "rss": {
+          "target_url": "https://deepmind.google/blog/rss.xml",
+          "http_status": 200,
+          "items": 100,
+          "latest_published": "Wed, 30 Sep 2026 20:01:45 +0000",
+          "coverage": {
+            "title": 1.0,
+            "link": 1.0,
+            "published": 1.0
+          },
+          "bozo": false,
+          "bozo_error": null,
+          "ok": true,
+          "degraded": false
+        }
+      },
+      "discovered_feed_url": "https://deepmind.google/blog/rss.xml",
+      "status": "ok"
+    },
+    {
+      "key": "hf_blog",
+      "name": "Hugging Face Blog",
+      "fetch_method": "rss",
+      "homepage_url": "https://huggingface.co/blog",
+      "credibility_tier": 1,
+      "checks": {
+        "robots": {
+          "allowed": true,
+          "note": "robots 允许"
+        },
+        "homepage_http_status": 200,
+        "feed_robots": {
+          "allowed": true,
+          "note": "robots 允许"
+        },
+        "rss": {
+          "target_url": "https://huggingface.co/blog/feed.xml",
+          "http_status": 200,
+          "items": 937,
+          "latest_published": "Wed, 31 May 2023 00:00:00 GMT",
+          "coverage": {
+            "title": 1.0,
+            "link": 1.0,
+            "published": 1.0
+          },
+          "bozo": false,
+          "bozo_error": null,
+          "ok": true,
+          "degraded": false
+        }
+      },
+      "discovered_feed_url": "https://huggingface.co/blog/feed.xml",
+      "status": "ok"
+    },
+    {
+      "key": "github_releases",
+      "name": "GitHub Releases（重点仓库）",
+      "fetch_method": "github_api",
+      "homepage_url": "https://github.com",
+      "credibility_tier": 1,
+      "checks": {
+        "api": {
+          "auth": true,
+          "repos": [
+            {
+              "repo": "langchain-ai/langchain",
+              "url": "https://api.github.com/repos/langchain-ai/langchain/releases?per_page=5",
+              "http_status": 200,
+              "rate_limit": {
+                "limit": "5000",
+                "remaining": "4996",
+                "reset": "1797257826"
+              },
+              "ok": true,
+              "items": 5,
+              "coverage": {
+                "title": 1.0,
+                "link": 1.0,
+                "published": 1.0
+              }
+            },
+            {
+              "repo": "langchain-ai/langgraph",
+              "url": "https://api.github.com/repos/langchain-ai/langgraph/releases?per_page=5",
+              "http_status": 200,
+              "rate_limit": {
+                "limit": "5000",
+                "remaining": "4995",
+                "reset": "1797257826"
+              },
+              "ok": true,
+              "items": 5,
+              "coverage": {
+                "title": 1.0,
+                "link": 1.0,
+                "published": 1.0
+              }
+            }
+          ]
+        },
+        "robots": {
+          "allowed": true,
+          "note": "GitHub REST API（受 API 条款约束，配 GITHUB_TOKEN）；原 releases.atom 被 robots 禁止"
+        }
+      },
+      "discovered_feed_url": null,
+      "status": "ok"
+    },
+    {
+      "key": "github_trending",
+      "name": "GitHub Trending",
+      "fetch_method": "html",
+      "homepage_url": "https://github.com/trending",
+      "credibility_tier": 1,
+      "checks": {
+        "robots": {
+          "allowed": true,
+          "note": "robots 允许"
+        },
+        "html": {
+          "http_status": 200,
+          "title": "Trending  repositories on GitHub today · GitHub",
+          "text_length": 14533,
+          "final_url": "https://github.com/trending",
+          "ok": true
+        }
+      },
+      "discovered_feed_url": null,
+      "status": "ok"
+    },
+    {
+      "key": "jiqizhixin",
+      "name": "机器之心",
+      "fetch_method": "html",
+      "homepage_url": "https://www.jiqizhixin.com/",
+      "credibility_tier": 2,
+      "checks": {
+        "robots": {
+          "allowed": true,
+          "note": "robots 允许"
+        },
+        "html": {
+          "http_status": 200,
+          "title": "机器之心·数据服务",
+          "text_length": 120,
+          "final_url": "https://www.jiqizhixin.com/",
+          "ok": false,
+          "problem": "页面可访问但正文过短，可能为 JS 渲染页面或结构变化"
+        }
+      },
+      "discovered_feed_url": null,
+      "status": "degraded"
+    },
+    {
+      "key": "qbitai",
+      "name": "量子位",
+      "fetch_method": "rss",
+      "homepage_url": "https://www.qbitai.com/",
+      "credibility_tier": 2,
+      "checks": {
+        "robots": {
+          "allowed": true,
+          "note": "robots 允许"
+        },
+        "homepage_http_status": 200,
+        "feed_robots": {
+          "allowed": true,
+          "note": "robots 允许"
+        },
+        "rss": {
+          "target_url": "https://www.qbitai.com/feed",
+          "http_status": 200,
+          "items": 10,
+          "latest_published": "Mon, 14 Dec 2026 08:29:25 +0000",
+          "coverage": {
+            "title": 1.0,
+            "link": 1.0,
+            "published": 1.0
+          },
+          "bozo": false,
+          "bozo_error": null,
+          "ok": true,
+          "degraded": false
+        }
+      },
+      "discovered_feed_url": "https://www.qbitai.com/feed",
+      "status": "ok"
+    },
+    {
+      "key": "techcrunch_ai",
+      "name": "TechCrunch AI",
+      "fetch_method": "rss",
+      "homepage_url": "https://techcrunch.com/category/artificial-intelligence/",
+      "credibility_tier": 2,
+      "checks": {
+        "robots": {
+          "allowed": true,
+          "note": "robots 允许"
+        },
+        "homepage_http_status": 200,
+        "feed_robots": {
+          "allowed": true,
+          "note": "robots 允许"
+        },
+        "rss": {
+          "target_url": "https://techcrunch.com/feed/",
+          "http_status": 200,
+          "items": 20,
+          "latest_published": "Sun, 13 Dec 2026 21:51:05 +0000",
+          "coverage": {
+            "title": 1.0,
+            "link": 1.0,
+            "published": 1.0
+          },
+          "bozo": false,
+          "bozo_error": null,
+          "ok": true,
+          "degraded": false
+        }
+      },
+      "discovered_feed_url": "https://techcrunch.com/feed/",
+      "status": "ok"
+    },
+    {
+      "key": "hacker_news",
+      "name": "Hacker News",
+      "fetch_method": "api",
+      "homepage_url": "https://hacker-news.firebaseio.com/v0/",
+      "credibility_tier": 3,
+      "checks": {
+        "robots": {
+          "allowed": true,
+          "note": "robots 允许"
+        },
+        "api": {
+          "url": "https://hacker-news.firebaseio.com/v0/topstories.json",
+          "http_status": 200,
+          "items": 500,
+          "ok": true
+        }
+      },
+      "discovered_feed_url": null,
+      "status": "ok"
+    },
+    {
+      "key": "simonwillison",
+      "name": "Simon Willison's Weblog",
+      "fetch_method": "rss",
+      "homepage_url": "https://simonwillison.net/",
+      "credibility_tier": 4,
+      "checks": {
+        "robots": {
+          "allowed": true,
+          "note": "robots 允许"
+        },
+        "homepage_http_status": 200,
+        "feed_robots": {
+          "allowed": true,
+          "note": "robots 允许"
+        },
+        "rss": {
+          "target_url": "https://simonwillison.net/atom/everything/",
+          "http_status": 200,
+          "items": 30,
+          "latest_published": "2026-12-13T23:45:15+00:00",
+          "coverage": {
+            "title": 1.0,
+            "link": 1.0,
+            "published": 1.0
+          },
+          "bozo": false,
+          "bozo_error": null,
+          "ok": true,
+          "degraded": false
+        }
+      },
+      "discovered_feed_url": "https://simonwillison.net/atom/everything/",
+      "status": "ok"
+    }
+  ]
+}

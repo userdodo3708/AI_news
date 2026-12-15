@@ -1,0 +1,48 @@
+"""v1 路由汇总。"""
+
+from __future__ import annotations
+
+from fastapi import APIRouter
+
+from app.api.v1 import articles, reports, reviews, runs, search, sources
+from app.services.heat import DEFAULT_HEAT_FORMULA
+from app.services.scoring import (
+    DEFAULT_SUBSCRIPTION_MIN_SCORE,
+    SCORING_VERSION,
+    THRESHOLD_FEATURED,
+    THRESHOLD_REJECT,
+    THRESHOLD_STANDARD,
+    WEIGHTS,
+)
+
+router = APIRouter()
+router.include_router(runs.router)
+router.include_router(articles.router)
+router.include_router(sources.router)
+router.include_router(reports.router)
+router.include_router(reviews.router)
+router.include_router(search.router)
+
+
+@router.get("/meta/scoring", tags=["meta"])
+def scoring_meta() -> dict:
+    return {
+        "version": SCORING_VERSION,
+        "weights": {
+            "importance": WEIGHTS.importance,
+            "novelty": WEIGHTS.novelty,
+            "credibility": WEIGHTS.credibility,
+        },
+        "thresholds": {
+            "reject": THRESHOLD_REJECT,
+            "standard": THRESHOLD_STANDARD,
+            "featured": THRESHOLD_FEATURED,
+            "default_subscription_min_score": DEFAULT_SUBSCRIPTION_MIN_SCORE,
+        },
+    }
+
+
+@router.get("/meta/heat", tags=["meta"])
+def heat_meta() -> dict:
+    f = DEFAULT_HEAT_FORMULA
+    return {"version": f.version, "a": f.a, "b": f.b, "c": f.c, "d": f.d}

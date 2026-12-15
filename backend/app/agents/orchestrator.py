@@ -1,0 +1,308 @@
+"""Orchestrator Agent：意图识别与任务 DAG 规划（DEVELOPMENT_PLAN §6.1.2 / §6.2.1）。
+
+策略：常见意图走确定性模板（LLM 只负责补齐参数或处理未命中情形），
+未命中模板时由强模型通过 Agent Loop（带只读查询工具）做结构化规划。
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from pydantic import ValidationError
+
+from app.agents.schemas import Intent, OrchestratorOutput, Plan, PlanNode
+from app.core.config import Settings, get_settings
+from app.core.llm import LLMClient
+from app.runtime.context import AgentContext
+from app.runtime.errors import PlanError
+from app.runtime.loop import AgentLoop
+from app.runtime.tools import ToolRegistry, default_registry
+
+# 各 Agent 单节点默认最大步数（DEVELOPMENT_PLAN §6.1.2）
+AGENT_MAX_STEPS: dict[str, int] = {
+    "orchestrator": 6,
+    "collector": 20,
+    "analyst": 120,  # 批量分析：每篇约 5-7 步（粗筛/分析/证据/向量/抽取）
+    "knowledge": 20,
+    "trend": 15,
+    "report": 10,
+    "reviewer": 8,
+}
+
+_LIMIT_RE = re.compile(r"最多\s*(\d+)\s*条|max[_\s-]?(?:items?|docs?)\s*[=:：]?\s*(\d+)", re.I)
+
+ORCHESTRATOR_SYSTEM_PROMPT = """你是 AI Radar 的任务规划器（Orchestrator）。根据用户目标输出一个 JSON 对象，不要输出任何其他文字。
+输出格式：
+{
+  "intent": "collect|analyze|trend|report|qa|track|composite",
+  "plan": {"nodes": [
+    {"id": "n1", "agent": "collector|analyst|knowledge|trend|report|reviewer",
+     "action": "...", "params": {}, "depends_on": []}
+  ]},
+  "token_budget": 60000,
+  "max_steps": 60,
+  "requires_human_review": false
+}
+规则：
+- 只输出 JSON；节点 id 唯一，depends_on 只能引用已有节点且不能成环。
+- 不得编造信源、主题或实体；需要确认时调用只读工具 get_sources / get_recent_stats。
+- 可用动作：collector.collect；analyst.analyze_batch；knowledge.ingest；trend.weekly_trends；
+  report.generate_report；report.weekly_report；reviewer.review。
+- 涉及报告发布或包含多个阶段的复合任务，requires_human_review 设为 true。"""
+
+
+def detect_intent(goal: str) -> Intent | None:
+    """基于关键词的确定性意图识别（覆盖常见中文/英文指令）。"""
+    g = (goal or "").lower()
+
+    def has(*words: str) -> bool:
+        return any(w in g for w in words)
+
+    collect = has("抓取", "采集", "爬取", "收集", "入库", "collect", "crawl", "fetch")
+    trend = has("趋势", "trend")
+    report = has("周报", "日报", "简报", "报告", "weekly", "daily", "report")
+    if collect and (trend or report):
+        return "composite"
+    if report:
+        return "report"
+    if trend:
+        return "trend"
+    if collect:
+        return "collect"
+    if has("分析", "摘要", "分类", "抽取", "analyze", "summary"):
+        return "analyze"
+    if has("问答", "检索", "qa", "search", "查询"):
+        return "qa"
+    if has("订阅", "追踪", "track"):
+        return "track"
+    return None
+
+
+def report_type_from_goal(goal: str) -> str:
+    g = (goal or "").lower()
+    return "weekly" if ("周报" in g or "weekly" in g) else "daily"
+
+
+def build_plan(intent: Intent, goal: str, settings: Settings | None = None) -> OrchestratorOutput:
+    """确定性模板：为常见意图生成合法 DAG。"""
+    settings = settings or get_settings()
+    base_budget = settings.default_token_budget
+    if intent == "collect":
+        return OrchestratorOutput(
+            intent="collect",
+            plan=Plan(nodes=[PlanNode(id="n1", agent="collector", action="collect", params={})]),
+            token_budget=base_budget,
+            max_steps=AGENT_MAX_STEPS["orchestrator"] + AGENT_MAX_STEPS["collector"] + 24,
+            requires_human_review=False,
+        )
+    if intent == "analyze":
+        return OrchestratorOutput(
+            intent="analyze",
+            plan=Plan(nodes=[PlanNode(id="n1", agent="analyst", action="analyze_batch", params={})]),
+            token_budget=base_budget,
+            max_steps=AGENT_MAX_STEPS["orchestrator"] + AGENT_MAX_STEPS["analyst"] + 20,
+            requires_human_review=False,
+        )
+    if intent == "trend":
+        return OrchestratorOutput(
+            intent="trend",
+            plan=Plan(nodes=[PlanNode(id="n1", agent="trend", action="weekly_trends", params={"window_days": 7})]),
+            token_budget=base_budget * 2,
+            max_steps=AGENT_MAX_STEPS["orchestrator"] + AGENT_MAX_STEPS["trend"] + 20,
+            requires_human_review=False,
+        )
+    if intent == "report":
+        report_type = report_type_from_goal(goal)
+        return OrchestratorOutput(
+            intent="report",
+            plan=Plan(
+                nodes=[
+                    PlanNode(
+                        id="n1",
+                        agent="report",
+                        action="generate_report",
+                        params={"report_type": report_type},
+                    ),
+                    PlanNode(
+                        id="n2",
+                        agent="reviewer",
+                        action="review",
+                        params={"target_type": "report", "check_types": ["citation_check", "dedup_check"]},
+                        depends_on=["n1"],
+                    ),
+                ]
+            ),
+            token_budget=base_budget * 2,
+            max_steps=AGENT_MAX_STEPS["orchestrator"] + AGENT_MAX_STEPS["report"] + AGENT_MAX_STEPS["reviewer"] + 10,
+            requires_human_review=True,
+        )
+    if intent == "qa":
+        return OrchestratorOutput(
+            intent="qa",
+            plan=Plan(
+                nodes=[
+                    PlanNode(
+                        id="n1",
+                        agent="report",
+                        action="qa",
+                        params={"question": goal, "top_k": 8},
+                    )
+                ]
+            ),
+            token_budget=base_budget,
+            max_steps=AGENT_MAX_STEPS["orchestrator"] + AGENT_MAX_STEPS["report"] + 10,
+            requires_human_review=False,
+        )
+    if intent == "track":
+        return OrchestratorOutput(
+            intent="track",
+            plan=Plan(nodes=[PlanNode(id="n1", agent="knowledge", action="update_subscriptions", params={})]),
+            token_budget=base_budget,
+            max_steps=60,
+            requires_human_review=False,
+        )
+    # composite：一期链路 = 抓取 → 分析 → 日报 → 审核；涉及趋势时追加 trend 节点（二期实现）
+    report_type = report_type_from_goal(goal)
+    nodes = [
+        PlanNode(id="n1", agent="collector", action="collect", params={}),
+        PlanNode(id="n2", agent="analyst", action="analyze_batch", params={}, depends_on=["n1"]),
+    ]
+    last = "n2"
+    if "趋势" in (goal or "") or "trend" in (goal or "").lower():
+        nodes.append(PlanNode(id="n3", agent="trend", action="weekly_trends", params={"window_days": 7}, depends_on=["n2"]))
+        last = "n3"
+    report_id = "n4" if last == "n3" else "n3"
+    review_id = "n5" if last == "n3" else "n4"
+    nodes.append(
+        PlanNode(
+            id=report_id,
+            agent="report",
+            action="generate_report",
+            params={"report_type": report_type},
+            depends_on=[last],
+        )
+    )
+    nodes.append(
+        PlanNode(
+            id=review_id,
+            agent="reviewer",
+            action="review",
+            params={"target_type": "report", "check_types": ["citation_check", "dedup_check"]},
+            depends_on=[report_id],
+        )
+    )
+    return OrchestratorOutput(
+        intent="composite",
+        plan=Plan(nodes=nodes),
+        token_budget=base_budget * 3,
+        max_steps=(
+            AGENT_MAX_STEPS["orchestrator"]
+            + AGENT_MAX_STEPS["collector"]
+            + AGENT_MAX_STEPS["analyst"]
+            + AGENT_MAX_STEPS["report"]
+            + AGENT_MAX_STEPS["reviewer"]
+            + (AGENT_MAX_STEPS["trend"] if last == "n3" else 0)
+            + 30
+        ),
+        requires_human_review=True,
+    )
+
+
+def _normalize_text(text: str) -> str:
+    return "".join(ch for ch in (text or "").lower() if ch.isalnum())
+
+
+def extract_collect_params(goal: str, db: Any = None) -> dict[str, Any]:
+    """从目标文本中提取采集参数（尽量少用 LLM）：
+    - source_keys：目标中提到的信源 seed_key（归一化后做子串匹配）
+    - max_items_per_source：形如「最多 5 条」「max_items=5」
+    """
+    params: dict[str, Any] = {}
+    norm_goal = _normalize_text(goal)
+    if norm_goal and db is not None:
+        from sqlalchemy import select
+
+        from app.db.models import Source
+
+        keys: list[str] = []
+        for source in db.scalars(select(Source).order_by(Source.id)).all():
+            seed_key = (source.config or {}).get("seed_key") or ""
+            normalized_key = _normalize_text(str(seed_key))
+            if normalized_key and normalized_key in norm_goal:
+                keys.append(str(seed_key))
+        if keys:
+            params["source_keys"] = keys
+    count = extract_limit(goal)
+    if count is not None:
+        params["max_items_per_source"] = count
+    return params
+
+
+def extract_limit(goal: str) -> int | None:
+    """从目标文本中提取条数限制（「最多 N 条」「max_items=N」）。"""
+    m = _LIMIT_RE.search(goal or "")
+    if not m:
+        return None
+    return int(m.group(1) or m.group(2))
+
+
+class OrchestratorAgent:
+    name = "orchestrator"
+
+    def __init__(
+        self,
+        *,
+        settings: Settings | None = None,
+        llm: LLMClient | None = None,
+        tools: ToolRegistry | None = None,
+    ) -> None:
+        self.settings = settings or get_settings()
+        self.llm = llm
+        self.tools = tools or default_registry()
+
+    def plan(self, ctx: AgentContext) -> OrchestratorOutput:
+        intent = detect_intent(ctx.goal)
+        if intent is not None:
+            output = build_plan(intent, ctx.goal, self.settings)
+            if intent in ("collect", "composite"):
+                collect_params = extract_collect_params(ctx.goal, ctx.db)
+                if collect_params:
+                    nodes = [
+                        n.model_copy(update={"params": {**(n.params or {}), **collect_params}})
+                        if n.agent == "collector"
+                        else n
+                        for n in output.plan.nodes
+                    ]
+                    output = output.model_copy(update={"plan": Plan(nodes=nodes)})
+            elif intent == "analyze":
+                batch_limit = extract_limit(ctx.goal)
+                if batch_limit is not None:
+                    nodes = [
+                        n.model_copy(update={"params": {**(n.params or {}), "limit": batch_limit}})
+                        if n.agent == "analyst"
+                        else n
+                        for n in output.plan.nodes
+                    ]
+                    output = output.model_copy(update={"plan": Plan(nodes=nodes)})
+            return output
+        # 未命中模板：模型驱动规划（强模型 + 只读查询工具）
+        if self.llm is None or not self.llm.available("strong"):
+            raise PlanError("无法从目标中识别意图，且未配置可用的强模型（LLM_STRONG_*）")
+        loop = AgentLoop(self.llm, self.tools, settings=self.settings, tier="strong")
+        ctx.agent_name = "orchestrator"
+        ctx.max_steps = min(ctx.max_steps, AGENT_MAX_STEPS["orchestrator"])
+        result = loop.run(
+            ctx,
+            system_prompt=ORCHESTRATOR_SYSTEM_PROMPT,
+            messages=[{"role": "user", "content": ctx.goal}],
+            expect_json=True,
+        )
+        try:
+            return OrchestratorOutput.model_validate(result.output)
+        except ValidationError as exc:
+            raise PlanError(f"Orchestrator 输出不符合 schema: {exc.errors()[:3]}") from None
+
+
+def plan_to_dict(output: OrchestratorOutput) -> dict[str, Any]:
+    return output.model_dump(mode="json")

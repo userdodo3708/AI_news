@@ -1,0 +1,179 @@
+# AI Radar 本地/单机部署（DEVELOPMENT_PLAN §14.1，Q11）
+# 用法（在项目根目录，先 cp .env.example .env）：
+#   docker compose --env-file .env -f deploy/docker-compose.yml up -d
+# 首次初始化：
+#   docker compose --env-file .env -f deploy/docker-compose.yml exec api python scripts/init_db.py
+
+name: ai-radar
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-airadar}
+      POSTGRES_DB: ${POSTGRES_DB:-airadar}
+      # 本地/单机开发按约定不设置密码：使用 trust 认证（仅限 127.0.0.1 端口暴露，生产环境必须改为密码认证）
+      POSTGRES_HOST_AUTH_METHOD: trust
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      # 数据持久化在 Docker 命名卷 ai-radar_pgdata（容器重建/删除后数据仍在；彻底清除用 docker compose down -v）
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-airadar} -d ${POSTGRES_DB:-airadar}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  minio:
+    # 官方 minio/minio 镜像当前拉取被拒（registry denied），改用同名 MinIO 发行版镜像（含 mc/curl）
+    image: ${MINIO_IMAGE:-pgsty/minio:RELEASE.2026-06-18T00-00-00Z}
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY:-airadar}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:-change-me-minio-secret}
+    ports:
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
+    volumes:
+      - miniodata:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:9000/minio/health/live"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  minio-init:
+    image: ${MINIO_IMAGE:-pgsty/minio:RELEASE.2026-06-18T00-00-00Z}
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: >
+      /bin/sh -c "
+      mc alias set local http://minio:9000 ${S3_ACCESS_KEY:-airadar} ${S3_SECRET_KEY:-change-me-minio-secret} &&
+      mc mb --ignore-existing local/${S3_BUCKET:-ai-radar-snapshots} &&
+      mc anonymous set none local/${S3_BUCKET:-ai-radar-snapshots}
+      "
+    restart: "no"
+
+  api:
+    image: ai-radar-api:latest
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.backend
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    env_file:
+      - ../.env
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-airadar}@postgres:5432/${POSTGRES_DB:-airadar}
+      REDIS_URL: redis://redis:6379/0
+      S3_ENDPOINT_URL: http://minio:9000
+      # 容器内访问宿主机上的 Ollama bge-m3（.env 中的 EMBEDDING_BASE_URL 是给本机脚本用的 localhost 地址）
+      EMBEDDING_BASE_URL: ${EMBEDDING_BASE_URL_DOCKER:-http://host.docker.internal:11434/v1}
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # 队列划分见 DEVELOPMENT_PLAN §8.1；各队列独立 worker，便于按负载单独扩缩
+  worker-orchestration:
+    image: ai-radar-api:latest
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.backend
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    env_file:
+      - ../.env
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-airadar}@postgres:5432/${POSTGRES_DB:-airadar}
+      REDIS_URL: redis://redis:6379/0
+      S3_ENDPOINT_URL: http://minio:9000
+      # 容器内访问宿主机上的 Ollama bge-m3（.env 中的 EMBEDDING_BASE_URL 是给本机脚本用的 localhost 地址）
+      EMBEDDING_BASE_URL: ${EMBEDDING_BASE_URL_DOCKER:-http://host.docker.internal:11434/v1}
+    command: ["celery", "-A", "app.workers.celery_app:celery_app", "worker", "-Q", "orchestration", "-c", "2", "-n", "orch@%h"]
+    depends_on:
+      api:
+        condition: service_started
+    restart: unless-stopped
+
+  worker-collect:
+    image: ai-radar-api:latest
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.backend
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    env_file:
+      - ../.env
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-airadar}@postgres:5432/${POSTGRES_DB:-airadar}
+      REDIS_URL: redis://redis:6379/0
+      S3_ENDPOINT_URL: http://minio:9000
+      # 容器内访问宿主机上的 Ollama bge-m3（.env 中的 EMBEDDING_BASE_URL 是给本机脚本用的 localhost 地址）
+      EMBEDDING_BASE_URL: ${EMBEDDING_BASE_URL_DOCKER:-http://host.docker.internal:11434/v1}
+    command: ["celery", "-A", "app.workers.celery_app:celery_app", "worker", "-Q", "collect,analyze,knowledge,trend,report,maintenance", "-c", "4", "-n", "work@%h"]
+    depends_on:
+      api:
+        condition: service_started
+    restart: unless-stopped
+
+  beat:
+    image: ai-radar-api:latest
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.backend
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    env_file:
+      - ../.env
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-airadar}@postgres:5432/${POSTGRES_DB:-airadar}
+      REDIS_URL: redis://redis:6379/0
+    command: ["celery", "-A", "app.workers.celery_app:celery_app", "beat", "-s", "/tmp/celerybeat-schedule"]
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # 前端容器放在 frontend profile 中：docker compose --profile frontend up -d frontend
+  # 本地已验证 npm run build；Docker 镜像构建依赖拉取 node:20-alpine（本机网络实测拉取超时，未能完成构建）
+  frontend:
+    profiles: ["frontend"]
+    image: ai-radar-frontend:latest
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.frontend
+      args:
+        NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8000}
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      api:
+        condition: service_started
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  miniodata:
