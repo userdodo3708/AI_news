@@ -13,6 +13,7 @@ from app.db.models import AgentRun
 from app.db.session import SessionLocal
 from app.services.runs import create_run, execute_run
 from app.workers.celery_app import celery_app
+from app.workers.tasks.common import execute_goal
 
 logger = logging.getLogger(__name__)
 
@@ -36,3 +37,9 @@ def generate_daily_report(self) -> dict:
                 db.commit()
         return {"run_id": run_id, "status": "failed", "error": str(exc)[:300]}
     return {"run_id": run_id, "status": status}
+
+
+@celery_app.task(name="app.workers.tasks.report.generate_weekly_report", bind=True, max_retries=1)
+def generate_weekly_report(self) -> dict:
+    """每周一生成上周周报（含趋势信号与知识条目），进入人工审核。"""
+    return execute_goal("生成上周周报")

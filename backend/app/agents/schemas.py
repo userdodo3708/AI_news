@@ -7,7 +7,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field, model_validator
 
 AgentName = Literal["collector", "analyst", "knowledge", "trend", "report", "reviewer"]
-Intent = Literal["collect", "analyze", "trend", "report", "qa", "track", "composite"]
+Intent = Literal["collect", "analyze", "knowledge", "trend", "report", "qa", "track", "composite"]
 
 
 class PlanNode(BaseModel):

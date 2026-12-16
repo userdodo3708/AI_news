@@ -135,3 +135,33 @@
 | 编号 | 结果 | 并入位置 | 日期 |
 |---|---|---|---|
 | T-01~T-24、§一命名约定、§三评估对接映射 | 全部采纳 | `DEVELOPMENT_PLAN.md` §6.9 | 2026-12-14 |
+
+## 六、实施状态（2026-12-15，TD-09 部分完成）
+
+实现位置：`backend/app/core/observability.py`（SDK 封装、no-op 降级、`trace_scope`、确定性 trace_id、截断与脱敏）、`backend/scripts/smoke_langfuse.py`、`backend/tests/unit/test_observability.py`。凭据：项目 `.env` 的 `LANGFUSE_HOST`（US cloud）/`PUBLIC_KEY`/`SECRET_KEY`（不入库）。
+
+| 编号 | 状态 | 实现位置 / 验证 |
+|---|---|---|
+| T-01 运行根 trace | ✅ 已实现并真实上报验证 | `app/services/runs.py::_run_graph`（`run:{run_id}:{intent}`，metadata 含 run_id/trigger_type/intent/goal/token_budget/max_steps/tokens_used/cost_usd/status/error；写入 `agent_runs.langfuse_trace_id`）；`app/api/v1/search.py::_run_qa`（QA 根 trace）。已核验 run 88~91 |
+| T-02 Orchestrator 规划 | ✅ 已实现并验证 | `app/graph/builder.py::plan_node`（`orchestrator.plan` span：intent/模板/nodes/token_budget/max_steps/requires_human_review） |
+| T-03 Agent Loop 单步 | ✅ 已实现（单测） | `app/runtime/loop.py`（每次工具调用 `{agent}.{tool}` span：run_id/step_no/tool_name/status/latency_ms）；`test_observability.py` 覆盖 |
+| T-04 LLM 调用 generation | ✅ 已实现并验证 | `app/core/llm.py::LLMClient.chat` 在 `trace_scope` 内自动创建 generation（档位/provider/model/prompt_version/usage/latency；错误 level=ERROR）；真实 QA run 90 `qa.answer` usage 510/253/763 |
+| T-05 预算/终止/中断事件 | ✅ 已实现并验证 | `app/runtime/loop.py`（budget_exhausted / max_steps_exceeded，单测）；`app/graph/builder.py`（node_failed / budget_exhausted）；`app/services/runs.py`（human_review_interrupt，run 89/91 已核验） |
+| T-06 单信源抓取 | ✅ 已实现并验证 | `app/collectors/service.py::collect_source`（`collector.crawl_source` span：source_id/seed_key/tier/fetch_method/crawl_run_id/status/items_found/items_new/auto_disabled/error；无作用域时自建 `ai-radar:collect:{source_id}:{crawl_run_id}` trace）；已核验 `crawl_run_id=191` |
+| T-07 去重过滤（建议） | ✅ 已实现 | `app/collectors/service.py`（`collector.dedup` event：level=url_hash/content_hash/simhash、duplicate_of） |
+| T-08 粗筛 generation | ✅ 已实现（单测） | `app/agents/analyst.py::_llm_json`（`analyst.screen`：is_ai_relevant/quality_hint/reason/routed_to_deep_analysis；`suppress_auto_generation` 避免与 T-04 重复计费）；真实 LLM 联调待复核（Embedding 已于 2026-12-16 切为本地 ONNX `D:/models/bge-m3`，可随时复验） |
+| T-09 深度分析 generation | ✅ 已实现 | `analyst.analyze`：category/summary 预览/要点数/三项分数/final_score/decision/scoring_version/prompt_version；article_id 通过 raw_document_id→`raw_documents.raw_meta.analysis.article_id` 关联（生成时文章尚未落库） |
+| T-10 证据片段校验 | ✅ 已实现 | `app/agents/analyst.py::_trace_evidence`（`analyst.evidence_check` span：article_id/total/passed/dropped/dropped_reasons） |
+| T-11 实体关系抽取（建议） | ✅ 已实现 | `analyst.extract` generation：entity_count/relation_count/entity_types/predicates |
+| T-12 事件聚类 | ✅ 已实现（2026-12-16） | `app/agents/knowledge.py`（`knowledge.event_cluster` span：articles/events_created/events_merged/unverified_events/merge_threshold/prompt_version） |
+| T-13 主题归并 | ✅ 已实现（2026-12-16） | `knowledge.topic_assign` span：article_topics 数；主题由 tag 派生（origin=discovered） |
+| T-14 知识条目写入 | ✅ 已实现（2026-12-16） | `knowledge.write_item` span：created/superseded/disputed/min_score/prompt_version；冲突判定 generation 记录在 `agent_steps`（`conflict_judge`） |
+| T-15 Reviewer 校验 | ✅ 已实现并验证 | `app/agents/reviewer.py`（`reviewer.{check_type}` span：target_type/target_id/check_type/verdict/issue_count/reviewer_type）；run 89/91 已核验 citation_check、dedup_check；2026-12-16 新增 LLM `fact_check` |
+| T-16 趋势指标（建议） | ✅ 已实现（2026-12-16） | `agent_steps` 记录 `trend.compute_daily_metrics`（topic_days/entity_days/formula）与 `trend.detect_signals`（信号数与类型分布） |
+| T-17 趋势解读 | ✅ 已实现（2026-12-16） | `app/agents/trend.py`（`trend.explain` generation：signals/解释/usage/prompt_version；真实强模型验证含 `[article_id]` 证据） |
+| T-18 报告生成与引用 | ✅ 已实现并验证 | `app/agents/report.py`（`report.generate_report` span：report_id/report_type/period/citations/articles/generation_method=template/requires_human_review；引用悬空数由随后 T-15 校验）；run 89/91 已核验 report_id 9 |
+| T-19 检索问答 | ✅ 已实现并验证 | `app/services/search.py`（`search.hybrid` span：strategy/top_k/keyword_candidates/vector_candidates/vector_ok/top_results；`qa.response` span：refusal/citation_ids/tokens/model）、`app/agents/report.py::_qa`（qa 作用域 + `qa.answer` generation）；run 88/90 已核验 |
+| T-20 人工审核回写 | ✅ 已实现（待真实样本验证） | `app/api/v1/reviews.py::_trace_human_review`（`human_review.submitted` event + `human_faithfulness`/`human_citation_accuracy` score，pass=1.0/needs_revision=0.5/fail=0.0） |
+| T-21~T-24（建议/可选） | ⬜ 按需 | 通知投递 / Celery 任务装饰器 / 评估回归 / 外部信号采集后续按需实现 |
+
+已知待完善：`cost_usd` 仍为 0（模型单价表未配置）；generation 的 `modelId` 字段未持久化（model 已在 metadata 记录）；T-08~T-11 的真实模型端到端联调待复核（Embedding 已于 2026-12-16 恢复为本地 ONNX `D:/models/bge-m3`，不再依赖本机 Ollama）；T-12~T-14、T-16、T-17 已在 2026-12-16 随 Knowledge/Trend 落地。

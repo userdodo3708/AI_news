@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any, Literal
@@ -20,6 +21,7 @@ from sqlalchemy.orm import Session
 from app.core.config import Settings, get_settings
 from app.core.embeddings import EmbeddingClient, EmbeddingError
 from app.core.llm import LLMClient, LLMError, LLMResponse, extract_json
+from app.core.observability import current_scope, get_tracer, summarize_messages, suppress_auto_generation
 from app.core.storage import download_snapshot
 from app.db.models import (
     Article,
@@ -155,7 +157,9 @@ class AnalystAgent:
                 skipped_dedup += 1
                 continue
             try:
-                outcomes.append(self._analyze_one(ctx, db, doc))
+                outcome = self._analyze_one(ctx, db, doc)
+                outcomes.append(outcome)
+                self._trace_evidence(ctx, outcome)
             except (BudgetExceeded, MaxStepsExceeded, AgentNotImplementedError):
                 raise
             except Exception as exc:  # noqa: BLE001  单篇失败不影响整批
@@ -234,15 +238,43 @@ class AnalystAgent:
         schema_cls: type[BaseModel],
         max_tokens: int = 1600,
         retry_hint: str | None = None,
+        trace_output_fn: Callable[[Any], dict[str, Any]] | None = None,
+        trace_metadata: dict[str, Any] | None = None,
     ) -> tuple[Any, LLMResponse]:
         messages: list[dict[str, Any]] = [
             {"role": "system", "content": system},
             {"role": "user", "content": user},
         ]
+        scope = current_scope()
+        tracer = get_tracer(self.settings)
+        trace_id = scope.trace_id if scope else None
+        base_meta: dict[str, Any] = {
+            "run_id": ctx.run_id,
+            "agent_name": "analyst",
+            "prompt_version": PROMPT_VERSION,
+            "tier": tier,
+            "provider": self.settings.llm(tier).provider,
+            "model": self.settings.llm(tier).model,
+            **(trace_metadata or {}),
+        }
+
+        def trace_generation(
+            obs_meta: dict[str, Any], *, model: str | None = None, input_data: Any = None, output_data: Any = None,
+            usage: dict[str, int] | None = None, level: str | None = None, status_message: str | None = None,
+        ) -> None:
+            if not trace_id or not tracer.enabled:
+                return
+            tracer.generation(
+                trace_id, f"analyst.{stage}", model=model, input=input_data, output=output_data,
+                metadata={**base_meta, **obs_meta}, usage_details=usage, version=PROMPT_VERSION,
+                level=level, status_message=status_message,
+            ).end()
+
         for attempt in range(2):
             started = time.perf_counter()
             try:
-                resp = self._chat_retry(tier, messages, max_tokens=max_tokens, temperature=0.0)
+                with suppress_auto_generation():
+                    resp = self._chat_retry(tier, messages, max_tokens=max_tokens, temperature=0.0)
             except LLMError as exc:
                 record_step(
                     ctx.db, ctx.run_id, agent_name="analyst", tool_name=stage,
@@ -250,9 +282,16 @@ class AnalystAgent:
                     latency_ms=int((time.perf_counter() - started) * 1000),
                 )
                 ctx.step_no += 1
+                trace_generation(
+                    {"attempt": attempt + 1, "json_valid": False},
+                    input_data={"chars": len(user)},
+                    level="ERROR",
+                    status_message=str(exc)[:300],
+                )
                 raise AgentError(f"LLM 调用失败（{stage}）: {exc}") from exc
             latency = int((time.perf_counter() - started) * 1000)
             ctx.tokens_used += resp.tokens_in + resp.tokens_out
+            usage = {"input": resp.tokens_in, "output": resp.tokens_out, "total": resp.tokens_in + resp.tokens_out}
             try:
                 data = extract_json(resp.text)
                 if isinstance(schema_cls, type) and issubclass(schema_cls, BaseModel):
@@ -267,6 +306,11 @@ class AnalystAgent:
                     latency_ms=latency, status="error", error=str(exc)[:500],
                 )
                 ctx.step_no += 1
+                trace_generation(
+                    {"attempt": attempt + 1, "json_valid": False, "latency_ms": latency, "error": str(exc)[:200]},
+                    model=resp.model, input_data={"messages": summarize_messages(messages)}, output_data={"raw": resp.text[:500]},
+                    usage=usage, level="ERROR", status_message=str(exc)[:300],
+                )
                 if attempt == 0:
                     # 输出被截断时仅原样重试往往仍会截断：放宽输出预算并提示压缩结构
                     max_tokens = min(6000, max(1600, max_tokens * 2))
@@ -282,6 +326,11 @@ class AnalystAgent:
                 tokens_in=resp.tokens_in, tokens_out=resp.tokens_out, latency_ms=latency, status="ok",
             )
             ctx.step_no += 1
+            output_data = trace_output_fn(parsed) if trace_output_fn else (parsed.model_dump() if hasattr(parsed, "model_dump") else parsed)
+            trace_generation(
+                {"attempt": attempt + 1, "json_valid": True, "latency_ms": latency, "prompt_version": PROMPT_VERSION},
+                model=resp.model, input_data={"messages": summarize_messages(messages)}, output_data=output_data, usage=usage,
+            )
             return parsed, resp
         raise AgentOutputError(f"{stage} 输出不合法")  # pragma: no cover
 
@@ -310,6 +359,13 @@ class AnalystAgent:
         screen, screen_resp = self._llm_json(
             ctx, tier="small", stage="screen", system=SCREEN_SYSTEM, user=screen_user, schema_cls=ScreenResult,
             max_tokens=400, retry_hint="请只输出 JSON 对象，reason 不超过 40 字。",
+            trace_metadata={"raw_document_id": doc.id},
+            trace_output_fn=lambda p: {
+                "is_ai_relevant": p.is_ai_relevant,
+                "quality_hint": p.quality_hint,
+                "reason": p.reason[:200],
+                "routed_to_deep_analysis": bool(p.is_ai_relevant and p.quality_hint >= settings.analyst_screen_min_quality),
+            },
         )
         if not screen.is_ai_relevant or screen.quality_hint < settings.analyst_screen_min_quality:
             article = self._new_article(
@@ -330,8 +386,28 @@ class AnalystAgent:
         analyze_user = (
             f"来源：{source_label}\n发布时间：{doc.published_at}\n标题：{title}\n正文：\n{body_for_llm}"
         )
+        tier = int(source.credibility_tier) if source else 4
+
+        def _analysis_trace(p: AnalysisResult) -> dict[str, Any]:
+            cred_t = credibility_score(tier)
+            score_t = final_score(p.importance_score, p.novelty_score, cred_t)
+            return {
+                "category": p.category,
+                "summary_chars": len(p.summary),
+                "summary_preview": p.summary[:200],
+                "key_points_count": len(p.key_points),
+                "importance_score": p.importance_score,
+                "novelty_score": p.novelty_score,
+                "credibility_score": cred_t,
+                "final_score": score_t,
+                "decision": decide(score_t).action,
+                "scoring_version": "scoring_v1",
+            }
+
         analysis, analyze_resp = self._llm_json(
-            ctx, tier="medium", stage="analyze", system=ANALYZE_SYSTEM, user=analyze_user, schema_cls=AnalysisResult, max_tokens=2500
+            ctx, tier="medium", stage="analyze", system=ANALYZE_SYSTEM, user=analyze_user, schema_cls=AnalysisResult, max_tokens=2500,
+            trace_metadata={"raw_document_id": doc.id, "scoring_version": "scoring_v1"},
+            trace_output_fn=_analysis_trace,
         )
         valid_points, dropped_points = validate_key_points([kp.model_dump() for kp in analysis.key_points], content)
         record_step(
@@ -346,13 +422,19 @@ class AnalystAgent:
         )
         ctx.step_no += 1
 
-        tier = int(source.credibility_tier) if source else 4
         cred = credibility_score(tier)
         score = final_score(analysis.importance_score, analysis.novelty_score, cred)
         decision = decide(score)
         tags = [str(t).strip().lower()[:40] for t in analysis.tags if str(t).strip()][:8]
         summary_zh = analysis.summary_zh.strip() or None
         model_version = analyze_resp.model or settings.llm("medium").model
+        dropped_reasons = [str(d.get("reason")) for d in dropped_points]
+        evidence_fields = {
+            "evidence_total": len(analysis.key_points),
+            "evidence_valid": len(valid_points),
+            "evidence_dropped": len(dropped_points),
+            "evidence_dropped_reasons": dropped_reasons,
+        }
 
         if decision.action == "reject":
             article = self._new_article(
@@ -371,7 +453,7 @@ class AnalystAgent:
             db.commit()
             return {
                 "raw_document_id": doc.id, "article_id": article.id, "status": "rejected", "stage": "score",
-                "final_score": score, "decision": decision.action, "evidence_dropped": len(dropped_points),
+                "final_score": score, "decision": decision.action, **evidence_fields,
             }
 
         # 3) 分块 + 向量化（Embedding）
@@ -420,7 +502,7 @@ class AnalystAgent:
             db.commit()
             return {
                 "raw_document_id": doc.id, "article_id": article.id, "status": "rejected", "stage": "l4_duplicate",
-                "duplicate_of": duplicate_of, "final_score": score, "evidence_dropped": len(dropped_points),
+                "duplicate_of": duplicate_of, "final_score": score, **evidence_fields,
             }
 
         record_step(
@@ -443,6 +525,13 @@ class AnalystAgent:
                 ctx, tier="medium", stage="extract", system=EXTRACT_SYSTEM, user=extract_user,
                 schema_cls=ExtractionResult, max_tokens=3000,
                 retry_hint="请压缩输出：entities 不超过 8 个、relations 不超过 5 个，确保 JSON 完整闭合。",
+                trace_metadata={"raw_document_id": doc.id},
+                trace_output_fn=lambda p: {
+                    "entity_count": len(p.entities),
+                    "relation_count": len(p.relations),
+                    "entity_types": sorted({e.type for e in p.entities}),
+                    "relation_predicates": sorted({r.predicate for r in p.relations})[:10],
+                },
             )
 
         # 6) 写入 articles + article_chunks（含 tsv：jieba 分词）
@@ -504,12 +593,38 @@ class AnalystAgent:
             "category": analysis.category,
             "final_score": score,
             "decision": decision.action,
-            "evidence_valid": len(valid_points),
-            "evidence_dropped": len(dropped_points),
+            **evidence_fields,
             "chunks": len(chunks),
             "entities": entity_count,
             "relations": relation_count,
         }
+
+    def _trace_evidence(self, ctx: AgentContext, outcome: dict[str, Any]) -> None:
+        """T-10 证据片段校验 span（落库后带上 article_id）。"""
+        if "evidence_total" not in outcome:
+            return
+        scope = current_scope()
+        tracer = get_tracer(self.settings)
+        if not scope or not scope.trace_id or not tracer.enabled:
+            return
+        dropped = int(outcome.get("evidence_dropped") or 0)
+        tracer.span(
+            scope.trace_id,
+            "analyst.evidence_check",
+            output={"passed": outcome.get("evidence_valid"), "dropped": dropped},
+            metadata={
+                "run_id": ctx.run_id,
+                "article_id": outcome.get("article_id"),
+                "raw_document_id": outcome.get("raw_document_id"),
+                "total": outcome.get("evidence_total"),
+                "passed": outcome.get("evidence_valid"),
+                "dropped": dropped,
+                "dropped_reasons": outcome.get("evidence_dropped_reasons") or [],
+                "decision": outcome.get("decision"),
+                "status": outcome.get("status"),
+            },
+            level="WARNING" if dropped else "DEFAULT",
+        ).end()
 
     # ---------------------------------------------------------------- helpers
     @staticmethod

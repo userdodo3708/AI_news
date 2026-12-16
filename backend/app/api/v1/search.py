@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from app.agents.report import ReportAgent
 from app.core.config import get_settings
 from app.core.llm import LLMClient
+from app.core.observability import get_tracer, trace_id_for_run, trace_scope
 from app.db.session import get_db
 from app.runtime.context import AgentContext
 from app.runtime.errors import AgentError
@@ -78,7 +79,21 @@ def _run_qa(db: Session, body: QaBody) -> dict[str, Any]:
     run = create_run(db, goal=body.question, trigger_type="user", settings=settings)
     run.status = "running"
     run.started_at = datetime.now(UTC)
+    # T-01 问答任务根 trace（/qa 不经 LangGraph，直接在此建立 trace 与作用域）
+    tracer = get_tracer(settings)
+    trace_id = trace_id_for_run(run.id, settings)
+    run.langfuse_trace_id = trace_id
     db.commit()
+    root_meta = {
+        "run_id": run.id,
+        "trigger_type": "user",
+        "intent": "qa",
+        "goal": body.question[:300],
+        "token_budget": run.token_budget,
+        "max_steps": 10,
+        "top_k": body.top_k,
+    }
+    root = tracer.span(trace_id, f"run:{run.id}:qa", input={"goal": body.question[:300]}, metadata=root_meta)
     ctx = AgentContext(
         agent_name="report",
         goal=body.question,
@@ -93,8 +108,10 @@ def _run_qa(db: Session, body: QaBody) -> dict[str, Any]:
         db=db,
     )
     agent = ReportAgent(settings=settings, llm=LLMClient(settings))
+    result: dict[str, Any] | None = None
     try:
-        result = agent.run(ctx, action="qa")
+        with trace_scope(trace_id, run_id=run.id, agent="report", stage="qa"):
+            result = agent.run(ctx, action="qa")
         run.status, run.error = "succeeded", None
     except (AgentError, SearchError) as exc:
         run.status, run.error = "failed", str(exc)[:2000]
@@ -103,6 +120,22 @@ def _run_qa(db: Session, body: QaBody) -> dict[str, Any]:
     finally:
         run.finished_at = datetime.now(UTC)
         db.commit()
+        failed = run.status != "succeeded"
+        root.update(
+            output={
+                "status": run.status,
+                "retrieved": (result or {}).get("retrieved"),
+                "citations": len((result or {}).get("citations") or []),
+                "refusal": (result or {}).get("answer") == "知识库中没有足够信息。",
+            },
+            metadata={
+                **root_meta, "status": run.status, "tokens_used": int(run.tokens_used or 0),
+                "error": (run.error or "")[:300] or None,
+            },
+            level="ERROR" if failed else "DEFAULT",
+            status_message=(run.error or None) if failed else None,
+        ).end()
+        tracer.flush()
     result["run_id"] = run.id
     return result
 

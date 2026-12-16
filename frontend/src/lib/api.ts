@@ -266,3 +266,260 @@ export type RunStep = {
 export function listRunSteps(id: number): Promise<{ items: RunStep[] }> {
   return apiFetch(`/api/v1/runs/${id}/steps`);
 }
+
+// ----------------------------------------------------------- 二期：知识/实体/趋势
+function qs(params: Record<string, string | number | boolean | undefined>): string {
+  const search = new URLSearchParams();
+  Object.entries(params).forEach(([key, value]) => {
+    if (value !== undefined && value !== "") search.set(key, String(value));
+  });
+  return search.toString();
+}
+
+export type KnowledgeItemSummary = {
+  id: number;
+  kind: string;
+  title: string;
+  content: string;
+  status: string;
+  entity_id?: number | null;
+  entity_name?: string | null;
+  topic_id?: number | null;
+  topic_name?: string | null;
+  confidence?: number | null;
+  citation_count?: number;
+  supersedes_id?: number | null;
+  valid_from?: string | null;
+  valid_to?: string | null;
+  updated_at?: string | null;
+};
+
+export type KnowledgeDetail = KnowledgeItemSummary & {
+  citations: {
+    article_id: number;
+    article_title: string;
+    article_url: string;
+    chunk_id?: number | null;
+    quote?: string | null;
+    stance: string;
+  }[];
+};
+
+export function listKnowledge(
+  params: Record<string, string | number | undefined> = {},
+): Promise<{ total: number; items: KnowledgeItemSummary[] }> {
+  return apiFetch(`/api/v1/knowledge?${qs(params)}`);
+}
+
+export function getKnowledge(id: number): Promise<KnowledgeDetail> {
+  return apiFetch(`/api/v1/knowledge/${id}`);
+}
+
+export type TopicSummary = {
+  id: number;
+  name: string;
+  slug: string;
+  status: string;
+  origin: string;
+  is_emerging: boolean;
+  keywords: string[];
+  article_count: number;
+};
+
+export function listTopics(params: Record<string, string | number | undefined> = {}): Promise<{
+  total: number;
+  items: TopicSummary[];
+}> {
+  return apiFetch(`/api/v1/topics?${qs(params)}`);
+}
+
+export type TrendSignal = {
+  id: number;
+  trend_type: string;
+  topic_id?: number | null;
+  topic_name?: string | null;
+  entity_id?: number | null;
+  entity_name?: string | null;
+  period_start: string;
+  period_end: string;
+  strength?: number | null;
+  explanation?: string | null;
+  evidence: { article_id?: number; event_id?: number }[];
+  detector_version: string;
+};
+
+export type TopicMetric = {
+  topic_id: number;
+  metric_date: string;
+  event_count: number;
+  article_count: number;
+  weighted_score: number;
+  source_count: number;
+  github_stars_delta: number;
+  discussion_count: number;
+  heat_score: number;
+  growth_rate_7d?: number | null;
+  heat_formula_version: string;
+};
+
+export type TrendOverview = {
+  latest_metric_date?: string | null;
+  top_topics: (TopicMetric & { topic_name: string; slug: string })[];
+  top_entities: { entity_id: number; entity_name: string; heat_score: number; growth_rate_7d?: number | null }[];
+  latest_signals: TrendSignal[];
+  counts: { topics?: number; entities?: number; signals?: number };
+};
+
+export function getTrendOverview(days = 7): Promise<TrendOverview> {
+  return apiFetch(`/api/v1/trends/overview?days=${days}`);
+}
+
+export function listTrendSignals(params: Record<string, string | number | undefined> = {}): Promise<{
+  total: number;
+  items: TrendSignal[];
+}> {
+  return apiFetch(`/api/v1/trends/signals?${qs(params)}`);
+}
+
+export function getTopicMetrics(params: Record<string, string | number | undefined>): Promise<{
+  topic_id: number;
+  topic_name: string;
+  items: TopicMetric[];
+}> {
+  return apiFetch(`/api/v1/trends/metrics/topics?${qs(params)}`);
+}
+
+export type EntitySummary = {
+  id: number;
+  name: string;
+  canonical_name: string;
+  entity_type: string;
+  aliases: string[];
+  mention_count: number;
+};
+
+export function listEntities(params: Record<string, string | number | undefined> = {}): Promise<{
+  total: number;
+  items: EntitySummary[];
+}> {
+  return apiFetch(`/api/v1/entities?${qs(params)}`);
+}
+
+// ----------------------------------------------------------- 三期：订阅 / 通知 / 图谱
+export type Subscription = {
+  id: number;
+  user_id: number;
+  target_type: string;
+  topic_id?: number | null;
+  entity_id?: number | null;
+  source_id?: number | null;
+  keyword_query?: string | null;
+  target_name?: string | null;
+  min_score: number;
+  channel: string;
+  frequency: string;
+  active: boolean;
+  created_at?: string | null;
+};
+
+export type SubscriptionInput = {
+  target_type: string;
+  topic_id?: number;
+  entity_id?: number;
+  source_id?: number;
+  keyword_query?: string;
+  min_score?: number;
+  channel?: string;
+  frequency?: string;
+  active?: boolean;
+};
+
+export function listSubscriptions(params: Record<string, string | number | boolean | undefined> = {}): Promise<{
+  total: number;
+  items: Subscription[];
+}> {
+  return apiFetch(`/api/v1/subscriptions?${qs(params)}`);
+}
+
+export function createSubscription(payload: SubscriptionInput): Promise<Subscription> {
+  return apiFetch("/api/v1/subscriptions", { method: "POST", body: JSON.stringify(payload) });
+}
+
+export function updateSubscription(id: number, payload: Partial<SubscriptionInput>): Promise<Subscription> {
+  return apiFetch(`/api/v1/subscriptions/${id}`, { method: "PATCH", body: JSON.stringify(payload) });
+}
+
+export function deleteSubscription(id: number): Promise<{ deleted: number }> {
+  return apiFetch(`/api/v1/subscriptions/${id}`, { method: "DELETE" });
+}
+
+export function runSubscriptions(): Promise<{
+  match: { created: number; matched: number; skipped_duplicate: number };
+  deliver: { sent: number; failed: number; skipped: number };
+}> {
+  return apiFetch("/api/v1/subscriptions/run", { method: "POST" });
+}
+
+export type NotificationItem = {
+  id: number;
+  subscription_id: number;
+  status: string;
+  channel: string;
+  error?: string | null;
+  article_id?: number | null;
+  article_title?: string | null;
+  article_url?: string | null;
+  payload_article?: { title?: string; url?: string; summary?: string; final_score?: number };
+  created_at?: string | null;
+  read_at?: string | null;
+};
+
+export function listNotifications(params: Record<string, string | number | boolean | undefined> = {}): Promise<{
+  total: number;
+  unread: number;
+  items: NotificationItem[];
+}> {
+  return apiFetch(`/api/v1/notifications?${qs(params)}`);
+}
+
+export function markNotificationsRead(ids?: number[]): Promise<{ updated: number }> {
+  return apiFetch("/api/v1/notifications/read", { method: "POST", body: JSON.stringify(ids ? { ids } : {}) });
+}
+
+export type GraphNode = { id: number | string; type: string; label: string; entity_type?: string };
+export type GraphEdge = { source: number | string; target: number | string; predicate: string; article_id?: number | null };
+
+export function getGraph(params: Record<string, string | number | undefined>): Promise<{
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+}> {
+  return apiFetch(`/api/v1/graph?${qs(params)}`);
+}
+
+export type EntityDetail = EntitySummary & {
+  description?: string | null;
+  first_seen_at?: string | null;
+  last_seen_at?: string | null;
+  knowledge_count: number;
+  articles: {
+    article_id: number;
+    title: string;
+    url: string;
+    final_score?: number | null;
+    role?: string | null;
+    mention_count: number;
+  }[];
+  relations: {
+    id: number;
+    subject_id: number;
+    subject: string;
+    predicate: string;
+    object_id: number;
+    object: string;
+    article_id: number;
+  }[];
+};
+
+export function getEntityDetail(id: number): Promise<EntityDetail> {
+  return apiFetch(`/api/v1/entities/${id}`);
+}

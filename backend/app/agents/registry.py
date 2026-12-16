@@ -9,9 +9,11 @@ import httpx
 
 from app.agents.analyst import AnalystAgent
 from app.agents.collector import CollectorAgent
+from app.agents.knowledge import KnowledgeAgent
 from app.agents.orchestrator import OrchestratorAgent
 from app.agents.report import ReportAgent
 from app.agents.reviewer import ReviewerAgent
+from app.agents.trend import TrendAgent
 from app.core.config import Settings, get_settings
 from app.core.llm import LLMClient
 from app.runtime.context import AgentContext
@@ -67,7 +69,7 @@ def default_agent_registry(
         "report",
         ReportAgent(settings=settings, llm=llm or LLMClient(settings), embeddings=embeddings),
     )
-    registry.register("reviewer", ReviewerAgent(settings=settings))
-    for name in ("knowledge", "trend"):
-        registry.register(name, PendingAgent(name))
+    registry.register("reviewer", ReviewerAgent(settings=settings, llm=llm or LLMClient(settings)))
+    registry.register("knowledge", KnowledgeAgent(settings=settings, llm=llm or LLMClient(settings)))
+    registry.register("trend", TrendAgent(settings=settings, llm=llm or LLMClient(settings)))
     return registry

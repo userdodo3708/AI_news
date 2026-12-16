@@ -14,6 +14,7 @@ from typing import Any
 
 from app.core.config import Settings
 from app.core.llm import LLMClient, LLMError, LLMResponse, extract_json
+from app.core.observability import current_scope, get_tracer
 from app.runtime.context import AgentContext
 from app.runtime.errors import (
     AgentError,
@@ -158,9 +159,17 @@ class AgentLoop:
         while True:
             if ctx.tokens_used >= ctx.token_budget:
                 self._record(ctx, status="error", error="token 预算耗尽", output={"stopped_reason": "budget_exhausted"})
+                self._trace_event(
+                    ctx, "runtime.budget_exhausted",
+                    {"tokens_used": ctx.tokens_used, "token_budget": ctx.token_budget, "local_steps": local_steps},
+                    level="WARNING",
+                )
                 raise BudgetExceeded(f"token 预算耗尽（已用 {ctx.tokens_used} / 预算 {ctx.token_budget}）")
             if local_steps >= ctx.max_steps:
                 self._record(ctx, status="error", error=f"超过最大步数 {ctx.max_steps}", output={"stopped_reason": "max_steps_exceeded"})
+                self._trace_event(
+                    ctx, "runtime.max_steps_exceeded", {"max_steps": ctx.max_steps, "local_steps": local_steps}, level="WARNING"
+                )
                 raise MaxStepsExceeded(f"节点 {ctx.agent_name} 超过最大步数 {ctx.max_steps}")
 
             convo, compressed = compress_messages(convo, token_budget=ctx.token_budget, trigger_ratio=self.context_trigger_ratio)
@@ -219,6 +228,8 @@ class AgentLoop:
             tokens_recorded = False
             for tc in resp.tool_calls:
                 tool_started = time.perf_counter()
+                # T-03 Agent Loop 单步 span（每次工具调用）
+                step_obs = self._start_tool_span(ctx, tc.name, tc.arguments)
                 try:
                     spec = self.tools.get(tc.name, ctx.agent_name)
                 except AgentError as exc:
@@ -231,6 +242,8 @@ class AgentLoop:
                         tokens_in=0 if tokens_recorded else resp.tokens_in,
                         tokens_out=0 if tokens_recorded else resp.tokens_out,
                     )
+                    if step_obs is not None:
+                        step_obs.update(level="ERROR", status_message=str(exc)[:300], output={"error": str(exc)[:500]}).end()
                     tokens_recorded = True
                     convo.append(
                         {"role": "tool", "tool_call_id": tc.id, "name": tc.name, "content": f"ERROR: {exc}"}
@@ -238,6 +251,7 @@ class AgentLoop:
                     continue
 
                 output, status, error = self._execute_tool(ctx, spec, tc.arguments)
+                latency_ms = int((time.perf_counter() - tool_started) * 1000)
                 self._record(
                     ctx,
                     tool_name=tc.name,
@@ -245,15 +259,62 @@ class AgentLoop:
                     output=output,
                     tokens_in=0 if tokens_recorded else resp.tokens_in,
                     tokens_out=0 if tokens_recorded else resp.tokens_out,
-                    latency_ms=int((time.perf_counter() - tool_started) * 1000),
+                    latency_ms=latency_ms,
                     status=status,
                     error=error,
                 )
+                if step_obs is not None:
+                    step_obs.update(
+                        output={"result": output} if status == "ok" else {"error": error},
+                        metadata={
+                            "run_id": ctx.run_id,
+                            "step_no": ctx.step_no,
+                            "agent_name": ctx.agent_name,
+                            "tool_name": tc.name,
+                            "status": status,
+                            "latency_ms": latency_ms,
+                        },
+                        level="ERROR" if status != "ok" else "DEFAULT",
+                        status_message=(error or None) if status != "ok" else None,
+                    ).end()
                 tokens_recorded = True
                 tool_msg = error if status != "ok" else json.dumps(output, ensure_ascii=False, default=str)
                 convo.append({"role": "tool", "tool_call_id": tc.id, "name": tc.name, "content": str(tool_msg)[:6000]})
 
     # -------------------------------------------------------------- helpers
+    def _trace_tracer(self):
+        return get_tracer(self.settings)
+
+    def _start_tool_span(self, ctx: AgentContext, tool_name: str, arguments: dict[str, Any]):
+        scope = current_scope()
+        tracer = self._trace_tracer()
+        if not scope or not scope.trace_id or not tracer.enabled:
+            return None
+        return tracer.span(
+            scope.trace_id,
+            f"{ctx.agent_name}.{tool_name}",
+            input=arguments,
+            metadata={
+                "run_id": ctx.run_id,
+                "step_no": ctx.step_no + 1,
+                "agent_name": ctx.agent_name,
+                "tool_name": tool_name,
+                "node_id": ctx.node_id or None,
+            },
+        )
+
+    def _trace_event(self, ctx: AgentContext, name: str, metadata: dict[str, Any], *, level: str | None = None) -> None:
+        scope = current_scope()
+        tracer = self._trace_tracer()
+        if not scope or not scope.trace_id or not tracer.enabled:
+            return
+        tracer.event(
+            scope.trace_id,
+            name,
+            metadata={"run_id": ctx.run_id, "agent_name": ctx.agent_name, "node_id": ctx.node_id or None, **metadata},
+            level=level,
+        )
+
     def _record(
         self,
         ctx: AgentContext,

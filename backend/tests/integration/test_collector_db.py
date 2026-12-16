@@ -203,13 +203,15 @@ def test_composite_run_interrupt_and_resume_db(temp_source):
     settings = _make_settings()
     key = temp_source.key
     registry = default_agent_registry(settings=settings, client_factory=lambda: _rss_client(_collect_items()))
-    analyst, trend, report, reviewer = (
+    analyst, knowledge, trend, report, reviewer = (
         _DummyAgent("analyst"),
+        _DummyAgent("knowledge"),
         _DummyAgent("trend"),
         _DummyAgent("report"),
         _DummyAgent("reviewer"),
     )
     registry.register("analyst", analyst)
+    registry.register("knowledge", knowledge)
     registry.register("trend", trend)
     registry.register("report", report)
     registry.register("reviewer", reviewer)
@@ -221,15 +223,16 @@ def test_composite_run_interrupt_and_resume_db(temp_source):
         run2 = create_run(db, goal=goal, settings=settings)
         run1_id, run2_id = run1.id, run2.id
 
-    # 第一次执行：collector → analyst → trend → report → reviewer 完成，进入人工审核中断
+    # 第一次执行：collector → analyst → knowledge → trend → report → reviewer 完成，进入人工审核中断
     assert execute_run(run1_id, settings=settings, registry=registry, checkpointer=cp) == "waiting_review"
     with SessionLocal() as db:
         run = db.get(AgentRun, run1_id)
         assert run.status == "waiting_review" and run.checkpoint["interrupt"][0]["type"] == "human_review"
         assert run.plan["requires_human_review"] is True
     assert analyst.calls == [("n2", "analyze_batch")]
-    assert trend.calls == [("n3", "weekly_trends")] and report.calls == [("n4", "generate_report")]
-    assert reviewer.calls == [("n5", "review")]
+    assert knowledge.calls == [("n3", "ingest")]
+    assert trend.calls == [("n4", "weekly_trends")] and report.calls == [("n5", "generate_report")]
+    assert reviewer.calls == [("n6", "review")]
 
     # 人工通过 → 继续到 finalize
     assert resume_run(run1_id, decision="approve", settings=settings, registry=registry, checkpointer=cp) == "succeeded"

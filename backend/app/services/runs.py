@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from app.agents.registry import AgentRegistry, default_agent_registry
 from app.core.config import Settings, get_settings
 from app.core.llm import LLMClient
+from app.core.observability import get_tracer, trace_id_for_run, trace_scope
 from app.db.models import AgentRun, AgentStep
 from app.db.session import SessionLocal
 from app.graph.builder import build_graph
@@ -82,18 +83,59 @@ def _interrupt_payload(state: dict[str, Any]) -> Any:
     return out
 
 
-def _run_graph(graph: Any, run_id: int, goal: str, *, thread_id: str | None = None, resume: Any = None) -> str:
+def _run_graph(
+    graph: Any,
+    run_id: int,
+    goal: str,
+    *,
+    thread_id: str | None = None,
+    resume: Any = None,
+    settings: Settings | None = None,
+) -> str:
+    settings = settings or get_settings()
+    tracer = get_tracer(settings)
     config = {"configurable": {"thread_id": thread_id or str(run_id)}, "recursion_limit": 80}
-    if resume is not None:
-        state = graph.invoke(Command(resume=resume), config=config)
-    else:
-        state = graph.invoke({"run_id": run_id, "goal": goal}, config=config)
+    with SessionLocal() as db:
+        run = db.get(AgentRun, run_id)
+        if run is None:
+            raise ValueError(f"agent_run {run_id} 不存在")
+        trace_id = run.langfuse_trace_id or trace_id_for_run(run_id, settings)
+        if run.langfuse_trace_id != trace_id:
+            run.langfuse_trace_id = trace_id
+            db.commit()
+        root_meta = {
+            "run_id": run_id,
+            "trigger_type": run.trigger_type,
+            "goal": (goal or "")[:300],
+            "token_budget": run.token_budget,
+            "max_steps": run.max_steps,
+            "thread_id": config["configurable"]["thread_id"],
+            "resumed": resume is not None,
+            "user_id": run.user_id,
+        }
+    # T-01 运行根 trace（名称在拿到 intent 后更新为 run:{run_id}:{intent}）
+    root = tracer.span(trace_id, f"run:{run_id}:pending", input={"goal": (goal or "")[:300]}, metadata=root_meta)
+    try:
+        with trace_scope(trace_id, run_id=run_id, agent="orchestrator"):
+            if resume is not None:
+                state = graph.invoke(Command(resume=resume), config=config)
+            else:
+                state = graph.invoke({"run_id": run_id, "goal": goal}, config=config)
+    except Exception as exc:  # noqa: BLE001  意外异常也要结束根 trace 并刷新
+        root.update(
+            level="ERROR", status_message=f"{type(exc).__name__}: {exc}"[:400],
+            output={"status": "failed", "error": str(exc)[:500]},
+        ).end()
+        tracer.flush()
+        raise
     if state is None:
         state = {}
     interrupted = bool(state.get("__interrupt__"))
     with SessionLocal() as db:
         run = db.get(AgentRun, run_id)
         if run is None:
+            root.end()
+            tracer.flush()
             return "missing"
         now = datetime.now(UTC)
         if interrupted:
@@ -108,13 +150,57 @@ def _run_graph(graph: Any, run_id: int, goal: str, *, thread_id: str | None = No
                     "updated_at": now.isoformat(),
                 }
                 db.commit()
+            # T-05 人工抽检中断事件
+            tracer.event(
+                trace_id,
+                "runtime.human_review_interrupt",
+                metadata={"run_id": run_id, "completed_nodes": state.get("completed_nodes") or [], "interrupt_type": "human_review"},
+            )
+            intent = state.get("intent") or (run.plan or {}).get("intent") or "unknown"
+            root.update(
+                name=f"run:{run_id}:{intent}",
+                output={
+                    "status": run.status, "intent": intent,
+                    "completed_nodes": state.get("completed_nodes") or [], "tokens_used": run.tokens_used,
+                },
+                metadata={
+                    **root_meta, "intent": intent, "status": run.status,
+                    "tokens_used": int(run.tokens_used or 0), "cost_usd": float(run.cost_usd or 0),
+                },
+            ).end()
+            tracer.flush()
             return run.status
         if run.status == "running":  # 兜底：正常情况下 finalize 节点已写入终态
             run.status = "failed" if state.get("errors") else "succeeded"
             run.error = "; ".join(state.get("errors") or [])[:2000] or None
             run.finished_at = now
             db.commit()
-        return run.status
+        intent = state.get("intent") or (run.plan or {}).get("intent") or "unknown"
+        final_status = run.status
+        failed = final_status in ("failed", "cancelled")
+        root.update(
+            name=f"run:{run_id}:{intent}",
+            output={
+                "status": final_status,
+                "intent": intent,
+                "completed_nodes": state.get("completed_nodes") or [],
+                "tokens_used": int(run.tokens_used or 0),
+                "cost_usd": float(run.cost_usd or 0),
+                "error": (run.error or "")[:500] or None,
+            },
+            metadata={
+                **root_meta,
+                "intent": intent,
+                "status": final_status,
+                "tokens_used": int(run.tokens_used or 0),
+                "cost_usd": float(run.cost_usd or 0),
+                "error": (run.error or "")[:300] or None,
+            },
+            level="ERROR" if failed else "DEFAULT",
+            status_message=(run.error or None) if failed else None,
+        ).end()
+        tracer.flush()
+        return final_status
 
 
 def _resolve_registry(
@@ -149,10 +235,10 @@ def execute_run(
     agent_registry = _resolve_registry(settings, registry, llm, client_factory)
     if checkpointer is not None:
         graph = build_graph(registry=agent_registry, settings=settings, checkpointer=checkpointer)
-        return _run_graph(graph, run_id, goal)
+        return _run_graph(graph, run_id, goal, settings=settings)
     with open_checkpointer(settings) as cp:
         graph = build_graph(registry=agent_registry, settings=settings, checkpointer=cp)
-        return _run_graph(graph, run_id, goal)
+        return _run_graph(graph, run_id, goal, settings=settings)
 
 
 def resume_run(
@@ -185,9 +271,9 @@ def resume_run(
     def _go(cp: Any) -> str:
         graph = build_graph(registry=agent_registry, settings=settings, checkpointer=cp)
         if status == "waiting_review":
-            return _run_graph(graph, run_id, goal, resume={"decision": decision})
+            return _run_graph(graph, run_id, goal, resume={"decision": decision}, settings=settings)
         new_thread = f"{run_id}:retry:{int(time.time())}"
-        return _run_graph(graph, run_id, goal, thread_id=new_thread)
+        return _run_graph(graph, run_id, goal, thread_id=new_thread, settings=settings)
 
     if checkpointer is not None:
         return _go(checkpointer)

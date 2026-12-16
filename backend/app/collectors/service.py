@@ -29,6 +29,7 @@ from app.collectors.adapters import (
 from app.collectors.ratelimit import DomainRateLimiter
 from app.collectors.robots import RobotsChecker
 from app.core.config import Settings, get_settings
+from app.core.observability import current_scope, get_tracer
 from app.core.storage import upload_snapshot
 from app.db.models import CrawlRun, RawDocument, Source
 from app.pipeline.dedup import from_signed_64, hamming_distance, simhash64, to_signed_64
@@ -58,6 +59,8 @@ class CollectOutcome:
 class _StoreResult:
     new_id: int | None
     duplicate: bool
+    level: str | None = None
+    duplicate_of: int | None = None
 
 
 def clean_text(value: str | None) -> str | None:
@@ -123,7 +126,7 @@ def _store_item(
         return _StoreResult(None, False)
     uhash = url_hash(canonical)
     if db.scalar(select(RawDocument.id).where(RawDocument.url_hash == uhash).limit(1)):
-        return _StoreResult(None, True)  # L1：同一 URL 已存在，跳过
+        return _StoreResult(None, True, "url_hash")  # L1：同一 URL 已存在，跳过
 
     content_text = clean_text(item.content) or ""
     chash = content_hash(content_text) if len(content_text) >= 50 else None
@@ -180,7 +183,7 @@ def _store_item(
     db.add(doc)
     db.flush()
     if dup_of is not None:
-        return _StoreResult(None, True)
+        return _StoreResult(None, True, dedup_level, dup_of)
     return _StoreResult(doc.id, False)
 
 
@@ -221,7 +224,7 @@ def _mark_failure(
         )
 
 
-def collect_source(
+def _collect_source_impl(
     db: Session,
     source: Source,
     *,
@@ -233,7 +236,7 @@ def collect_source(
     max_items: int | None = None,
     now: datetime | None = None,
 ) -> CollectOutcome:
-    """抓取单个信源一次，返回采集结果。所有状态（crawl_runs / sources / raw_documents）落库。"""
+    """抓取单个信源一次（实现），返回采集结果。所有状态（crawl_runs / sources / raw_documents）落库。"""
     settings = settings or get_settings()
     now = now or datetime.now(UTC)
     max_items = max_items if max_items is not None else settings.collector_max_items_per_source
@@ -285,6 +288,22 @@ def collect_source(
                 continue
             if result.duplicate:
                 outcome.duplicates += 1
+                # T-07 去重过滤 event（命中层级 / 相似度 / 主文章）
+                scope = current_scope()
+                tracer = get_tracer(settings)
+                if scope and scope.trace_id and tracer.enabled:
+                    tracer.event(
+                        scope.trace_id,
+                        "collector.dedup",
+                        metadata={
+                            "run_id": scope.run_id,
+                            "source_id": source.id,
+                            "source_key": (source.config or {}).get("seed_key"),
+                            "level": result.level,
+                            "duplicate_of": result.duplicate_of,
+                            "title": (item.title or "")[:120],
+                        },
+                    )
             if result.new_id is not None:
                 outcome.new_document_ids.append(result.new_id)
                 outcome.items_new += 1
@@ -303,3 +322,70 @@ def collect_source(
     finally:
         if own_client:
             client.close()
+
+
+def collect_source(
+    db: Session,
+    source: Source,
+    *,
+    agent_run_id: int | None = None,
+    settings: Settings | None = None,
+    client: httpx.Client | None = None,
+    robots: RobotsChecker | None = None,
+    limiter: DomainRateLimiter | None = None,
+    max_items: int | None = None,
+    now: datetime | None = None,
+) -> CollectOutcome:
+    """抓取单个信源一次，并在结束后上报 T-06 采集 span（无轨迹上下文时自建独立 trace）。"""
+    outcome = _collect_source_impl(
+        db,
+        source,
+        agent_run_id=agent_run_id,
+        settings=settings,
+        client=client,
+        robots=robots,
+        limiter=limiter,
+        max_items=max_items,
+        now=now,
+    )
+    try:
+        effective_settings = settings or get_settings()
+        tracer = get_tracer(effective_settings)
+        if tracer.enabled:
+            scope = current_scope()
+            trace_id = (
+                scope.trace_id if scope and scope.trace_id
+                else tracer.trace_id(f"ai-radar:collect:{source.id}:{outcome.crawl_run_id}")
+            )
+            failed = outcome.status != "success"
+            tracer.span(
+                trace_id,
+                "collector.crawl_source",
+                output={
+                    "status": outcome.status, "items_found": outcome.items_found, "items_new": outcome.items_new,
+                    "duplicates": outcome.duplicates, "error": outcome.error,
+                },
+                metadata={
+                    "run_id": scope.run_id if scope else None,
+                    "source_id": source.id,
+                    "source_key": (source.config or {}).get("seed_key"),
+                    "credibility_tier": source.credibility_tier,
+                    "fetch_method": source.fetch_method,
+                    "crawl_run_id": outcome.crawl_run_id,
+                    "status": outcome.status,
+                    "items_found": outcome.items_found,
+                    "items_new": outcome.items_new,
+                    "duplicates": outcome.duplicates,
+                    "robots_allowed": source.robots_allowed,
+                    "auto_disabled": not bool(source.enabled),
+                    "consecutive_failures": source.consecutive_failures,
+                    "error": (outcome.error or "")[:300] or None,
+                },
+                level="ERROR" if failed else "DEFAULT",
+                status_message=(outcome.error or None) if failed else None,
+            ).end()
+            if scope is None:
+                tracer.flush()
+    except Exception as exc:  # noqa: BLE001  埋点失败不影响采集
+        logger.debug("T-06 埋点失败: %s", exc)
+    return outcome

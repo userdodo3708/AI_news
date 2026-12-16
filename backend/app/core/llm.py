@@ -20,6 +20,7 @@ from typing import Any
 import httpx
 
 from app.core.config import LLMConfig, LLMTier, Settings, get_settings
+from app.core.observability import current_scope, get_tracer, summarize_messages
 
 ANTHROPIC_VERSION = "2023-06-01"
 DEFAULT_OPENAI_COMPAT_BASES = {
@@ -27,6 +28,9 @@ DEFAULT_OPENAI_COMPAT_BASES = {
     "deepseek": "https://api.deepseek.com/v1",
     "ollama": "http://localhost:11434/v1",
 }
+# 推理型模型把 max_tokens 全用于 reasoning 时，content 为空：自动扩预算重试一次（上限防成本失控）
+REASONING_RETRY_MIN_TOKENS = 1024
+REASONING_RETRY_MAX_TOKENS = 8192
 
 
 class LLMError(RuntimeError):
@@ -107,6 +111,78 @@ class LLMClient:
         temperature: float = 0.0,
         json_mode: bool = False,
     ) -> LLMResponse:
+        """LLM 调用入口；处于 Langfuse 轨迹作用域时自动上报 generation（T-04）。"""
+        cfg = self.settings.llm(tier)
+        scope = current_scope()
+        tracer = get_tracer(self.settings)
+        obs = None
+        if scope and scope.trace_id and tracer.enabled and not scope.suppress_llm_generation:
+            name = f"{scope.agent or 'llm'}.{scope.stage or 'chat'}"
+            meta = {
+                "run_id": scope.run_id,
+                "agent_name": scope.agent,
+                "prompt_version": scope.prompt_version,
+                "tier": tier,
+                "provider": cfg.provider,
+                "model": cfg.model,
+                "json_mode": json_mode,
+                "tool_names": [t.get("name") for t in tools] if tools else None,
+                **(scope.metadata or {}),
+            }
+            obs = tracer.generation(
+                scope.trace_id,
+                name,
+                model=cfg.model,
+                input={"messages": summarize_messages(messages), "max_tokens": max_tokens, "temperature": temperature},
+                metadata=meta,
+                version=scope.prompt_version,
+            )
+        try:
+            resp = self._chat_impl(tier, messages, tools=tools, max_tokens=max_tokens, temperature=temperature, json_mode=json_mode)
+        except LLMError as exc:
+            if obs is not None:
+                obs.update(
+                    level="ERROR",
+                    status_message=str(exc)[:400],
+                    metadata={
+                        "run_id": scope.run_id if scope else None, "tier": tier, "provider": cfg.provider,
+                        "model": cfg.model, "http_status": exc.status_code, "retryable": exc.retryable,
+                    },
+                ).end()
+            raise
+        if obs is not None:
+            output: Any = (
+                resp.text[:1500]
+                if resp.text
+                else {"tool_calls": [{"name": tc.name, "arguments": tc.arguments} for tc in resp.tool_calls]}
+            )
+            obs.update(
+                output=output,
+                model=resp.model or cfg.model,
+                usage_details={"input": resp.tokens_in, "output": resp.tokens_out, "total": resp.tokens_in + resp.tokens_out},
+                metadata={
+                    "run_id": scope.run_id if scope else None,
+                    "provider": resp.provider or cfg.provider,
+                    "model": resp.model or cfg.model,
+                    "tier": tier,
+                    "latency_ms": resp.latency_ms,
+                    "tokens_in": resp.tokens_in,
+                    "tokens_out": resp.tokens_out,
+                },
+            )
+            obs.end()
+        return resp
+
+    def _chat_impl(
+        self,
+        tier: LLMTier,
+        messages: list[dict[str, Any]],
+        *,
+        tools: list[dict[str, Any]] | None = None,
+        max_tokens: int = 1024,
+        temperature: float = 0.0,
+        json_mode: bool = False,
+    ) -> LLMResponse:
         cfg = self.settings.llm(tier)
         if not cfg.configured:
             raise LLMError(f"LLM 档位 {tier!r} 未配置（provider/model 为空）")
@@ -150,6 +226,47 @@ class LLMClient:
             msg = choice.get("message") or {}
         except (ValueError, KeyError, IndexError, TypeError) as exc:
             raise LLMError(f"OpenAI 兼容响应格式异常: {exc}") from None
+        usage = data.get("usage") or {}
+        tokens_in = int(usage.get("prompt_tokens") or 0)
+        tokens_out = int(usage.get("completion_tokens") or 0)
+        text, tool_calls, finish_reason, reasoning_len = self._parse_openai_choice(msg, choice)
+
+        # 推理型模型（如 deepseek-flash）可能把 max_tokens 全部用于 reasoning，导致 content 为空：
+        # 放大预算重试一次；仍无最终答案时抛出可定位的错误，避免上游把空串当正常结果。
+        retry_tokens = min(max(max_tokens * 4, REASONING_RETRY_MIN_TOKENS), REASONING_RETRY_MAX_TOKENS)
+        if not text and not tool_calls and reasoning_len and retry_tokens > max_tokens:
+            body["max_tokens"] = retry_tokens
+            retry_resp = self._post(url, headers, body, provider)
+            try:
+                retry_data = retry_resp.json()
+                retry_choice = retry_data["choices"][0]
+                retry_msg = retry_choice.get("message") or {}
+            except (ValueError, KeyError, IndexError, TypeError) as exc:
+                raise LLMError(f"OpenAI 兼容响应格式异常: {exc}") from None
+            retry_usage = retry_data.get("usage") or {}
+            tokens_in += int(retry_usage.get("prompt_tokens") or 0)
+            tokens_out += int(retry_usage.get("completion_tokens") or 0)
+            text, tool_calls, finish_reason, reasoning_len = self._parse_openai_choice(retry_msg, retry_choice)
+            data = retry_data
+        if not text and not tool_calls and reasoning_len:
+            raise LLMError(
+                f"模型仅返回推理内容（finish_reason={finish_reason or 'unknown'}，reasoning 长度 {reasoning_len}），"
+                f"未产生最终答案（max_tokens {max_tokens} → {retry_tokens}）；请改用非推理模型或调大 max_tokens"
+            ) from None
+
+        return LLMResponse(
+            text=text,
+            tool_calls=tool_calls,
+            tokens_in=tokens_in,
+            tokens_out=tokens_out,
+            model=str(data.get("model") or cfg.model),
+            provider=cfg.provider,
+            latency_ms=int((time.perf_counter() - started) * 1000),
+        )
+
+    @staticmethod
+    def _parse_openai_choice(msg: dict[str, Any], choice: dict[str, Any]) -> tuple[str, list[ToolCall], str, int]:
+        """解析 OpenAI 兼容的 message：返回 (文本, 工具调用, finish_reason, 推理内容长度)。"""
         tool_calls: list[ToolCall] = []
         for tc in msg.get("tool_calls") or []:
             fn = tc.get("function") or {}
@@ -159,16 +276,8 @@ class LLMClient:
             except (json.JSONDecodeError, TypeError):
                 args = {"_raw": raw_args}
             tool_calls.append(ToolCall(id=str(tc.get("id") or f"call_{len(tool_calls)}"), name=str(fn.get("name") or ""), arguments=args))
-        usage = data.get("usage") or {}
-        return LLMResponse(
-            text=str(msg.get("content") or "").strip(),
-            tool_calls=tool_calls,
-            tokens_in=int(usage.get("prompt_tokens") or 0),
-            tokens_out=int(usage.get("completion_tokens") or 0),
-            model=str(data.get("model") or cfg.model),
-            provider=cfg.provider,
-            latency_ms=int((time.perf_counter() - started) * 1000),
-        )
+        reasoning_len = len(str(msg.get("reasoning_content") or "").strip())
+        return str(msg.get("content") or "").strip(), tool_calls, str(choice.get("finish_reason") or ""), reasoning_len
 
     @staticmethod
     def _to_openai_message(m: dict[str, Any]) -> dict[str, Any]:

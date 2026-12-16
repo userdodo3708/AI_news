@@ -62,6 +62,8 @@ def detect_intent(goal: str) -> Intent | None:
     collect = has("抓取", "采集", "爬取", "收集", "入库", "collect", "crawl", "fetch")
     trend = has("趋势", "trend")
     report = has("周报", "日报", "简报", "报告", "weekly", "daily", "report")
+    if has("知识", "knowledge") and not (collect and (trend or report)) and not trend and not report:
+        return "knowledge"
     if collect and (trend or report):
         return "composite"
     if report:
@@ -84,6 +86,18 @@ def report_type_from_goal(goal: str) -> str:
     return "weekly" if ("周报" in g or "weekly" in g) else "daily"
 
 
+def trend_action_from_goal(goal: str) -> str:
+    """趋势类目标细分动作：外部信号采集 / 指标计算 / 信号检测 / 周度趋势（含解读）。"""
+    g = (goal or "").lower()
+    if "外部信号" in g or "github" in g or "hacker" in g or "hn " in g:
+        return "capture_signals"
+    if "指标" in g or "metric" in g:
+        return "compute_metrics"
+    if "检测" in g and "信号" in g:
+        return "detect_signals"
+    return "weekly_trends"
+
+
 def build_plan(intent: Intent, goal: str, settings: Settings | None = None) -> OrchestratorOutput:
     """确定性模板：为常见意图生成合法 DAG。"""
     settings = settings or get_settings()
@@ -104,12 +118,40 @@ def build_plan(intent: Intent, goal: str, settings: Settings | None = None) -> O
             max_steps=AGENT_MAX_STEPS["orchestrator"] + AGENT_MAX_STEPS["analyst"] + 20,
             requires_human_review=False,
         )
+    if intent == "knowledge":
+        g = (goal or "").lower()
+        action = "reconcile" if ("过期" in g or "归一" in g or "reconcile" in g) else "ingest"
+        return OrchestratorOutput(
+            intent="knowledge",
+            plan=Plan(nodes=[PlanNode(id="n1", agent="knowledge", action=action, params={})]),
+            token_budget=base_budget,
+            max_steps=AGENT_MAX_STEPS["orchestrator"] + AGENT_MAX_STEPS["knowledge"] + 10,
+            requires_human_review=False,
+        )
     if intent == "trend":
+        action = trend_action_from_goal(goal)
+        if action == "weekly_trends":
+            nodes = [
+                PlanNode(id="n1", agent="knowledge", action="ingest", params={}),
+                PlanNode(
+                    id="n2",
+                    agent="trend",
+                    action="weekly_trends",
+                    params={"window_days": 7},
+                    depends_on=["n1"],
+                ),
+            ]
+            max_steps = (
+                AGENT_MAX_STEPS["orchestrator"] + AGENT_MAX_STEPS["knowledge"] + AGENT_MAX_STEPS["trend"] + 20
+            )
+        else:
+            nodes = [PlanNode(id="n1", agent="trend", action=action, params={"window_days": 7})]
+            max_steps = AGENT_MAX_STEPS["orchestrator"] + AGENT_MAX_STEPS["trend"] + 20
         return OrchestratorOutput(
             intent="trend",
-            plan=Plan(nodes=[PlanNode(id="n1", agent="trend", action="weekly_trends", params={"window_days": 7})]),
+            plan=Plan(nodes=nodes),
             token_budget=base_budget * 2,
-            max_steps=AGENT_MAX_STEPS["orchestrator"] + AGENT_MAX_STEPS["trend"] + 20,
+            max_steps=max_steps,
             requires_human_review=False,
         )
     if intent == "report":
@@ -162,18 +204,29 @@ def build_plan(intent: Intent, goal: str, settings: Settings | None = None) -> O
             max_steps=60,
             requires_human_review=False,
         )
-    # composite：一期链路 = 抓取 → 分析 → 日报 → 审核；涉及趋势时追加 trend 节点（二期实现）
+    # composite：二期链路 = 抓取 → 分析 → 知识入库 →（趋势）→ 报告 → 审核
     report_type = report_type_from_goal(goal)
     nodes = [
         PlanNode(id="n1", agent="collector", action="collect", params={}),
         PlanNode(id="n2", agent="analyst", action="analyze_batch", params={}, depends_on=["n1"]),
+        PlanNode(id="n3", agent="knowledge", action="ingest", params={}, depends_on=["n2"]),
     ]
-    last = "n2"
+    last = "n3"
+    index = 4
     if "趋势" in (goal or "") or "trend" in (goal or "").lower():
-        nodes.append(PlanNode(id="n3", agent="trend", action="weekly_trends", params={"window_days": 7}, depends_on=["n2"]))
-        last = "n3"
-    report_id = "n4" if last == "n3" else "n3"
-    review_id = "n5" if last == "n3" else "n4"
+        nodes.append(
+            PlanNode(
+                id=f"n{index}",
+                agent="trend",
+                action="weekly_trends",
+                params={"window_days": 7},
+                depends_on=[last],
+            )
+        )
+        last = f"n{index}"
+        index += 1
+    report_id = f"n{index}"
+    review_id = f"n{index + 1}"
     nodes.append(
         PlanNode(
             id=report_id,
@@ -188,7 +241,7 @@ def build_plan(intent: Intent, goal: str, settings: Settings | None = None) -> O
             id=review_id,
             agent="reviewer",
             action="review",
-            params={"target_type": "report", "check_types": ["citation_check", "dedup_check"]},
+            params={"target_type": "report", "check_types": ["citation_check", "fact_check", "dedup_check"]},
             depends_on=[report_id],
         )
     )
@@ -200,9 +253,10 @@ def build_plan(intent: Intent, goal: str, settings: Settings | None = None) -> O
             AGENT_MAX_STEPS["orchestrator"]
             + AGENT_MAX_STEPS["collector"]
             + AGENT_MAX_STEPS["analyst"]
+            + AGENT_MAX_STEPS["knowledge"]
             + AGENT_MAX_STEPS["report"]
             + AGENT_MAX_STEPS["reviewer"]
-            + (AGENT_MAX_STEPS["trend"] if last == "n3" else 0)
+            + (AGENT_MAX_STEPS["trend"] if "趋势" in (goal or "") or "trend" in (goal or "").lower() else 0)
             + 30
         ),
         requires_human_review=True,

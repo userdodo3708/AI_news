@@ -1,7 +1,10 @@
 # AI Radar 实施计划：里程碑、风险与审核清单
 
 > 来源：从 `DEVELOPMENT_PLAN.md` v0.5 第 15~17 章拆出并独立维护（2026-12-15）。
-> 版本：v1.0（2026-12-15 初版，内容与 `DEVELOPMENT_PLAN.md` v0.4 第 15~17 章一致，章节重编号为 1~3，交叉引用改为指向 `DEVELOPMENT_PLAN.md` 对应章节）。
+> 版本：v1.4（2026-12-16 三期期终评审：新增 §1.8 三期验收（DoD）核对与差距；阶段 3 标记基本完成）。
+> 历史：v1.3（2026-12-16 二期期终评审：新增 §1.7 二期验收（DoD）核对与差距；阶段 2 标记基本完成）。
+> 历史：v1.2（2026-12-16 一期期终评审：新增 §1.6 一期验收（DoD）逐条核对与差距登记；Q3 补充本地 ONNX 落地方式）。
+> 历史：v1.1（2026-12-15 进度对齐：审核清单引用更新为 Q1~Q20，补充 Q20「GitHub Releases 改用 GitHub API」；内容与 `DEVELOPMENT_PLAN.md` v0.5 拆出的第 15~17 章一致）。
 > 定位：排期基线、风险登记与待人工确认事项。设计细节、接口、数据结构仍以 `DEVELOPMENT_PLAN.md` 为准。
 > 关联文档：开发进度见 [PROGRESS.md](PROGRESS.md)；遗留问题与后续计划见 [TECHNICAL-DEBT.md](TECHNICAL-DEBT.md)；需求完成度见 [REQUIREMENT_TRACEABILITY_MATRIX.md](REQUIREMENT_TRACEABILITY_MATRIX.md)。
 > 维护方式：排期、风险或审核结论变化时更新本文，并在文首记录变更；不在此重复设计条款。
@@ -101,6 +104,55 @@ gantt
     订阅通知 + 图谱 + 政策信源 + MCP :p3, 2027-02-08, 21d
 ```
 
+### 1.6 一期期终评审记录（2026-12-16）
+
+| DoD 条目 | 结论 | 证据 / 差距 |
+|---|---|---|
+| 15 个信源按频率稳定采集，失败可见、连续失败自动停用 | ✅ | 14 ok / 1 degraded（机器之心 JS 壳页）；`crawl_runs` 记录状态；阈值停用有用例覆盖 |
+| 高价值文章有忠实摘要、要点（附证据）、分类、实体与评分，可回溯原文 | ✅ | Analyst 流水线 + 证据逐字校验；`articles/entities/relations` 落库；原文链接外显 |
+| 检索问答返回带引用回答；日报定时生成，引用编号与 `report_citations` 一致 | ✅ | run 60（Q&A 引用）、run 61/81（日报 9 篇/9 引用，Reviewer pass） |
+| 定时任务与断点恢复可用（中断后可续跑，不产生重复数据） | 🟡 | PostgresSaver + interrupt/resume 已测；失败节点为「新线程重跑」（TD-D06），跨进程 resume 联调待补 |
+| 单篇成本与 token 可在 `agent_runs`/Langfuse 查看 | 🟡 | token 已计量并上报；`cost_usd` 仍为 0（未配置模型单价表，TD-09） |
+| W5 评估集 v1（summary/classification/entity_extraction/dedup/qa）与回归脚本 | ✅ | 五类用例 53 条、`eval_results` 145 条；qa Recall@5=100%、summary 可定位 100%/忠实度 91.9%、classification 77.8%、entity 落地率 92.7%、dedup 20 负例全对 |
+| 集成测试与 E2E 回归初版 | 🟡 | 138 单元 + 7 DB 集成；真实模型 E2E 与评估为手工触发，未纳入 CI（TD-18） |
+| 一期 DoD 之外的前置项：认证与 RBAC | ⬜ | 不在 W2~W5 任务表内，按上线前 P1 处理（TD-08） |
+
+**评审结论**：一期 MVP 主链路（采集 → 分析 → 入库 → 检索问答 → 每日简报 → 人工审核）已跑通并具备回归手段，可进入二期；仍需在二期并行补齐评估金标/规模、CI 门禁、认证与 `cost_usd` 计量。
+
+### 1.7 二期期终评审记录（2026-12-16）
+
+| DoD 条目 | 结论 | 证据 / 差距 |
+|---|---|---|
+| 同一事件多篇报道合并为一个事件计数 | ✅ | Knowledge 事件归并（余弦 0.85 + 标题/实体重叠）与 canonical T1 优先；`test_phase2_db.py` 覆盖同事件合并；真实库 9 事件（7 corroborated / 2 unverified） |
+| 每日指标与趋势信号带公式版本 | ✅ | `topic_metrics_daily`/`entity_metrics_daily` 写 `heat_v1`；`trend_signals.detector_version`；Beat 00:30/01:00 幂等重算 |
+| 周报含趋势结论且每条结论附证据文章 | ✅ | 周报新增趋势/知识章节，`[article_id]` 改写为报告引用号；`_explain` 校验 `[article_id]` 证据，真实强模型实测通过 |
+| 「更换提示词/模型→跑回归→对比」流程可执行 | ✅ | `eval_regression.py --compare` 输出最近两批次均值与回退标记；六类任务与 `--judge` |
+| 评估集扩充（importance_rank、完整规模） | 🟡 | importance_rank 与 NDCG@10 已接入；样本量受现有文章限制、无人工金标 |
+| 趋势看板、知识库页、审核台 | ✅ / 🟡 | `/trends`、`/knowledge` 已上线；审核台沿用一期页面（LLM fact_check 结果可在 reviews 查看） |
+| 每周调度任务上线 | ✅ | 知识每 30 分钟、指标 00:30、检测 01:00、外部信号 01:30、知识过期 03:00、周趋势周一 07:00、周报周一 07:30 |
+| BERTopic 候选话题发现 | ⬜（二期收尾） | 主题由 tag 派生；见 TD-D21 |
+
+**评审结论**：二期目标（事件聚类、趋势指标与信号、周报深化、评估扩展）已基本达成，可进入三期；剩余为 BERTopic、事件阈值校准、外部信号扩展与评估金标，已登记 TD-D21~TD-D23 与 TD-10。
+
+### 1.8 三期期终评审记录（2026-12-16）
+
+| DoD 条目 | 结论 | 证据 / 差距 |
+|---|---|---|
+| 订阅 CRUD 与匹配逻辑，命中分数达标即推送，可去重 | ✅ | `app/services/subscriptions.py`：topic/entity/source/keyword 四类匹配 + `min_score` + realtime/24h/7d 频率闸门 + `(subscription_id, article_id)` 去重；`/api/v1/subscriptions`（CRUD + `run`）；`test_subscriptions_utils.py`、`test_phase3_db.py`（第二轮回合 `skipped_duplicate ≥ 1`） |
+| 通知生成（站内/邮件/Webhook + 签名 + 重试） | ✅ | 站内 `sent`；Webhook 带 `X-AI-Radar-Signature: sha256=<hmac>`；Webhook 500 → `failed` 且 `attempt_count=1`，达 `NOTIFICATION_MAX_ATTEMPTS` 跳过；SMTP 未配置记 failed 不阻断站内 |
+| 重大变化自动更新知识条目 | 🟡 | Knowledge Agent 常规轮次已做 superseded/disputed；订阅命中未触发定向 `knowledge.reconcile`（TD-D24） |
+| 实体与主题图谱页、实体详情、图谱子图 API | ✅ | `/api/v1/graph`（depth 1~2）、`/entities/{id}`、`/entities/{id}/relations`；前端 `/graph`（ECharts force）、`/entities/[id]`；`tsc` + `next build` 通过 |
+| 订阅管理页、通知中心 | ✅ | `/subscriptions`（表格 + 新建 Modal + 启停/删除/立即匹配投递）、`/notifications`（未读筛选、批量已读、文章链接） |
+| 政策信源（欧盟 AI Act、NIST、网信办）适配并稳定采集 | ✅ / 🟡 | `seed_sources.py` `POLICY_SOURCES` + `--include-policy`；健康检查 3/3 ok（`docs/source-health-report-policy.json`）；DB 启用源 18 个（id 286/287/288）；286/288 直采各 2 条成功；解析质量与编码待样本校准（TD-D25） |
+| MCP Server 封装内部工具，可被外部 Agent 调用 | ✅ | `app/mcp/server.py` 五个只读工具（mcp 2.x `MCPServer`）；`scripts/run_mcp_server.py` 支持 stdio/sse/streamable-http + `--selftest` 5/5 OK；接入配置见 `docs/DEPLOYMENT.md` |
+| Embedding 重建脚本 | ✅ | `scripts/reindex_embeddings.py`（增量/`--all`/`--dry-run`），已重算 32 chunks 并回归 Recall@5 100%（TD-16 关闭） |
+| 部署文档与运维手册 | ✅ | `docs/DEPLOYMENT.md`：环境要求、`.env` 分组、首次部署、调度表、监控告警、备份恢复、故障排查、升级、MCP 接入 |
+| 全量回归通过 | ✅ | `pytest` **181 passed**（168 单元 + 13 DB）、`ruff check app scripts tests` 通过、前端 `typecheck` + `build` 通过 |
+| 期终评审 DoD 端到端语句（抓取→入库→趋势→周报） | ✅ / 🟡 | 一期/二期已在真实信源 + 真实模型下端到端跑通（run 29/61/81 + 趋势解读实测）；本期未再复跑完整 composite 链路（避免重复消耗 token），回归依赖集成测试 |
+| 认证与 RBAC、CI 实跑 | ⬜ | 不在本期任务表内，按上线前 P1 处理（TD-08、TD-18） |
+
+**评审结论**：三期目标（订阅推送、图谱与订阅/通知页面、政策信源、MCP、部署手册）已基本达成，AI Radar 三阶段功能范围全部落地；剩余为订阅驱动的知识定向更新（TD-D24）、政策源解析校准（TD-D25）、更多信源分批接入（TD-14 余项）与上线前 P1（认证、CI、评估金标）。
+
 ---
 
 ## 2. 风险与应对
@@ -126,13 +178,13 @@ gantt
 ## 3. 待人工审核确认事项清单
 
 > 以下事项在 `CLAUDE.md` 中明确「如果需要额外信息先进行人工审核，不得自行编造」。请在阶段 0 逐项给出结论并记录到 `docs/`；未确认前不进入对应开发。每项附建议默认值，若同意可回复「按建议」。
-> 已确认结论见 `docs/review-decisions.md`（Q1~Q19 已按建议默认值执行；Q19 全部采纳）。
+> 已确认结论见 `docs/review-decisions.md`（Q1~Q18 按建议默认值执行；Q19 全部采纳；Q20 改用 GitHub API）。
 
 | 编号 | 事项 | 建议默认值 | 影响范围 |
 |---|---|---|---|
 | Q1 | 团队人力、各角色投入与期望上线时间 | 1~2 后端 + 1 前端，阶段 0 起约 11 周到三期 | 排期 |
 | Q2 | LLM 供应商与三档模型选型（小/中/强），API Key 与配额 | 通过 `LLM_SMALL/MEDIUM/STRONG` 配置化；强模型用于规划/报告/问答/核查，小模型用于粗筛/摘要 | Agent、成本 |
-| Q3 | Embedding 部署方式（自托管 bge-m3 或 API 服务）与中文全文检索方案（`zhparser`/`pg_jieba` 或应用层 jieba 写入 `tsv`） | 自托管 bge-m3；应用层 jieba 分词写 `tsv`（不改数据库扩展依赖） | 部署、检索质量 |
+| Q3 | Embedding 部署方式（自托管 bge-m3 或 API 服务）与中文全文检索方案（`zhparser`/`pg_jieba` 或应用层 jieba 写入 `tsv`） | 自托管 bge-m3（2026-12-16 落地为本地 ONNX 模型目录 `D:/models/bge-m3`，`EMBEDDING_PROVIDER=local_onnx`，容器只读挂载）；应用层 jieba 分词写 `tsv`（不改数据库扩展依赖） | 部署、检索质量 |
 | Q4 | 是否采纳 `DEVELOPMENT_PLAN.md` §5 的 S1~S12 schema 增补并更新 `schema.sql` | 采纳 S1~S10 于一期前合入，S11/S12 二期评估 | 数据层、迁移 |
 | Q5 | 评分权重、阈值与 `heat_v1` 系数及归一化方式 | 见 `DEVELOPMENT_PLAN.md` §6.4 与 §6.2.5 的初始值，配置化、版本化，上线后用数据校准 | 排序、趋势 |
 | Q6 | 认证方案（内置邮箱密码 JWT vs 外部 IdP）与角色权限矩阵 | 内置 JWT + `DEVELOPMENT_PLAN.md` §9 RBAC；不开放注册 | 安全、前端 |
@@ -150,3 +202,5 @@ gantt
 | Q18 | 每轮对话（用户指令驱动 Agent）是否允许用户直接触发写库，还是只允许定时任务写库 | 允许 editor+ 通过 API 触发，写库均走同一 Runtime 与 Review Layer | 产品边界 |
 
 > 2026-12-14 追加：Q19（Langfuse 轨迹埋点清单审核）已登记于 `docs/review-decisions.md` 并审核通过（全部采纳，T-01~T-24 并入 `DEVELOPMENT_PLAN.md` §6.9）。
+>
+> 2026-12-14 追加：Q20（GitHub Releases 因 `github.com/robots.txt` 的 `Disallow: /*.atom$` 无法抓取 `releases.atom`，改用 GitHub REST API + `GITHUB_TOKEN`）已由用户确认，记录于 `docs/review-decisions.md` v3；全量 15 源最终 14 ok / 1 degraded，15 个信源全部启用。

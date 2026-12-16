@@ -20,7 +20,10 @@ celery_app = Celery(
         "app.workers.tasks.orchestration",
         "app.workers.tasks.collect",
         "app.workers.tasks.analyze",
+        "app.workers.tasks.knowledge",
+        "app.workers.tasks.trend",
         "app.workers.tasks.report",
+        "app.workers.tasks.subscriptions",
     ],
 )
 
@@ -40,15 +43,51 @@ celery_app.conf.update(
         "app.workers.tasks.report.*": {"queue": "report"},
         "app.workers.tasks.maintenance.*": {"queue": "maintenance"},
     },
-    # Beat 调度表（DEVELOPMENT_PLAN §8.3）：到期信源派发（每 5 分钟）+ 每日简报（07:30）
+    # Beat 调度表（DEVELOPMENT_PLAN §8.3，二期补齐知识/趋势链路）
     beat_schedule={
         "dispatch-due-sources": {
             "task": "app.workers.tasks.collect.dispatch_due_sources",
             "schedule": 300.0,
         },
+        "ingest-knowledge": {
+            "task": "app.workers.tasks.knowledge.ingest_pending",
+            "schedule": 1800.0,
+        },
+        "compute-daily-metrics": {
+            "task": "app.workers.tasks.trend.compute_daily_metrics",
+            "schedule": crontab(hour=0, minute=30),
+        },
+        "detect-daily-trends": {
+            "task": "app.workers.tasks.trend.detect_daily_trends",
+            "schedule": crontab(hour=1, minute=0),
+        },
+        "capture-external-signals": {
+            "task": "app.workers.tasks.trend.capture_external_signals",
+            "schedule": crontab(hour=1, minute=30),
+        },
+        "knowledge-reconcile": {
+            "task": "app.workers.tasks.knowledge.reconcile",
+            "schedule": crontab(hour=3, minute=0),
+        },
         "daily-brief": {
             "task": "app.workers.tasks.report.generate_daily_report",
             "schedule": crontab(hour=7, minute=30),
+        },
+        "weekly-trends": {
+            "task": "app.workers.tasks.trend.weekly_trends",
+            "schedule": crontab(day_of_week=1, hour=7, minute=0),
+        },
+        "weekly-report": {
+            "task": "app.workers.tasks.report.generate_weekly_report",
+            "schedule": crontab(day_of_week=1, hour=7, minute=30),
+        },
+        "match-subscriptions": {
+            "task": "app.workers.tasks.subscriptions.match_subscriptions",
+            "schedule": 600.0,
+        },
+        "deliver-notifications": {
+            "task": "app.workers.tasks.subscriptions.deliver_notifications",
+            "schedule": 120.0,
         },
     },
 )

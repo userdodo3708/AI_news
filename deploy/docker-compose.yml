@@ -82,8 +82,14 @@ services:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-airadar}@postgres:5432/${POSTGRES_DB:-airadar}
       REDIS_URL: redis://redis:6379/0
       S3_ENDPOINT_URL: http://minio:9000
-      # 容器内访问宿主机上的 Ollama bge-m3（.env 中的 EMBEDDING_BASE_URL 是给本机脚本用的 localhost 地址）
-      EMBEDDING_BASE_URL: ${EMBEDDING_BASE_URL_DOCKER:-http://host.docker.internal:11434/v1}
+      # 本地 ONNX Embedding：模型目录挂载到容器 /models/bge-m3
+      EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-local_onnx}
+      EMBEDDING_MODEL_PATH: ${EMBEDDING_MODEL_PATH_DOCKER:-/models/bge-m3}
+    volumes:
+      - type: bind
+        source: ${EMBEDDING_MODEL_DIR_HOST:-D:/models/bge-m3}
+        target: /models/bge-m3
+        read_only: true
     command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
     ports:
       - "127.0.0.1:8000:8000"
@@ -110,8 +116,14 @@ services:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-airadar}@postgres:5432/${POSTGRES_DB:-airadar}
       REDIS_URL: redis://redis:6379/0
       S3_ENDPOINT_URL: http://minio:9000
-      # 容器内访问宿主机上的 Ollama bge-m3（.env 中的 EMBEDDING_BASE_URL 是给本机脚本用的 localhost 地址）
-      EMBEDDING_BASE_URL: ${EMBEDDING_BASE_URL_DOCKER:-http://host.docker.internal:11434/v1}
+      # 本地 ONNX Embedding：模型目录挂载到容器 /models/bge-m3
+      EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-local_onnx}
+      EMBEDDING_MODEL_PATH: ${EMBEDDING_MODEL_PATH_DOCKER:-/models/bge-m3}
+    volumes:
+      - type: bind
+        source: ${EMBEDDING_MODEL_DIR_HOST:-D:/models/bge-m3}
+        target: /models/bge-m3
+        read_only: true
     command: ["celery", "-A", "app.workers.celery_app:celery_app", "worker", "-Q", "orchestration", "-c", "2", "-n", "orch@%h"]
     depends_on:
       api:
@@ -131,8 +143,14 @@ services:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-airadar}@postgres:5432/${POSTGRES_DB:-airadar}
       REDIS_URL: redis://redis:6379/0
       S3_ENDPOINT_URL: http://minio:9000
-      # 容器内访问宿主机上的 Ollama bge-m3（.env 中的 EMBEDDING_BASE_URL 是给本机脚本用的 localhost 地址）
-      EMBEDDING_BASE_URL: ${EMBEDDING_BASE_URL_DOCKER:-http://host.docker.internal:11434/v1}
+      # 本地 ONNX Embedding：模型目录挂载到容器 /models/bge-m3
+      EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-local_onnx}
+      EMBEDDING_MODEL_PATH: ${EMBEDDING_MODEL_PATH_DOCKER:-/models/bge-m3}
+    volumes:
+      - type: bind
+        source: ${EMBEDDING_MODEL_DIR_HOST:-D:/models/bge-m3}
+        target: /models/bge-m3
+        read_only: true
     command: ["celery", "-A", "app.workers.celery_app:celery_app", "worker", "-Q", "collect,analyze,knowledge,trend,report,maintenance", "-c", "4", "-n", "work@%h"]
     depends_on:
       api:

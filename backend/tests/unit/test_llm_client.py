@@ -151,3 +151,75 @@ def test_extract_json_variants():
     assert extract_json('前缀说明 {"b": [1, 2]} 后缀') == {"b": [1, 2]}
     with pytest.raises(LLMError):
         extract_json("not json at all")
+
+
+def test_reasoning_only_truncated_output_retries_with_larger_budget():
+    """推理内容吃掉 max_tokens 导致 content 为空时，自动放大预算重试一次。"""
+    seen: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        seen.append(body)
+        if len(seen) == 1:
+            return httpx.Response(
+                200,
+                json={
+                    "model": "fake-model",
+                    "choices": [
+                        {
+                            "message": {"content": "", "reasoning_content": "先想一想：应该归为 paper。"},
+                            "finish_reason": "length",
+                        }
+                    ],
+                    "usage": {"prompt_tokens": 30, "completion_tokens": 16},
+                },
+            )
+        return httpx.Response(
+            200,
+            json={
+                "model": "fake-model",
+                "choices": [
+                    {"message": {"content": '{"category": "paper"}', "reasoning_content": "ok"}, "finish_reason": "stop"}
+                ],
+                "usage": {"prompt_tokens": 30, "completion_tokens": 12},
+            },
+        )
+
+    llm = _client(handler)
+    resp = llm.chat("medium", [{"role": "user", "content": "classify"}], max_tokens=16, json_mode=True)
+    assert len(seen) == 2
+    assert seen[0]["max_tokens"] == 16 and seen[1]["max_tokens"] >= 1024
+    assert resp.text == '{"category": "paper"}'
+    assert resp.tokens_in == 60 and resp.tokens_out == 28  # 两次调用 token 合计
+
+
+def test_reasoning_only_twice_raises_llm_error():
+    """两次都只有推理内容时抛出可定位错误，而不是把空串当正常结果。"""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {"message": {"content": "", "reasoning_content": "仅推理"}, "finish_reason": "length"}
+                ],
+                "usage": {"prompt_tokens": 10, "completion_tokens": 8},
+            },
+        )
+
+    llm = _client(handler)
+    with pytest.raises(LLMError) as exc_info:
+        llm.chat("medium", [{"role": "user", "content": "hi"}], max_tokens=32)
+    assert "max_tokens" in str(exc_info.value)
+    assert exc_info.value.retryable is False
+
+
+def test_empty_content_without_reasoning_is_returned_as_is():
+    """非推理模型的空输出保持原行为（由调用方按需校验）。"""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"choices": [{"message": {"content": ""}, "finish_reason": "stop"}], "usage": {}})
+
+    llm = _client(handler)
+    resp = llm.chat("medium", [{"role": "user", "content": "hi"}])
+    assert resp.text == "" and resp.tool_calls == []

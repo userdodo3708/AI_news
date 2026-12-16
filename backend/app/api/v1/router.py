@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
-from app.api.v1 import articles, reports, reviews, runs, search, sources
+from app.api.v1 import articles, entities, knowledge, reports, reviews, runs, search, sources, subscriptions, trends
 from app.services.heat import DEFAULT_HEAT_FORMULA
 from app.services.scoring import (
     DEFAULT_SUBSCRIPTION_MIN_SCORE,
@@ -22,6 +22,10 @@ router.include_router(sources.router)
 router.include_router(reports.router)
 router.include_router(reviews.router)
 router.include_router(search.router)
+router.include_router(knowledge.router)
+router.include_router(entities.router)
+router.include_router(trends.router)
+router.include_router(subscriptions.router)
 
 
 @router.get("/meta/scoring", tags=["meta"])

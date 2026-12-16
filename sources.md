@@ -76,6 +76,8 @@
 
 ## 六、政策与监管（三期）
 
+> 状态：**已接入（2026-12-16）**——3 个政策源已做健康检查（3/3 ok，报告 `docs/source-health-report-policy.json`）并经 `seed_sources.py --include-policy` 写入并启用；当前使用通用 HTML 启发式解析，标题粒度/编码/分页待逐源校准（见 `docs/TECHNICAL-DEBT.md` TD-D25）。
+
 | 名称 | 入口 | 说明 |
 |---|---|---|
 | 欧盟 AI Act 官方信息 | https://artificialintelligenceact.eu/ | 法规进展 |

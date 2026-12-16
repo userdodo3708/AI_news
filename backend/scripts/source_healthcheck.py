@@ -30,7 +30,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
-from seed_sources import MVP_SOURCES  # noqa: E402
+from seed_sources import MVP_SOURCES, POLICY_SOURCES  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_OUTPUT = ROOT / "docs" / "source-health-report.json"
@@ -428,10 +428,16 @@ def main() -> int:
         default=os.environ.get("GITHUB_TOKEN", ""),
         help="GitHub API Token（默认读取环境变量 GITHUB_TOKEN；匿名仅 60 次/小时/IP）",
     )
+    parser.add_argument(
+        "--include-policy",
+        action="store_true",
+        help="同时检查三期政策/监管信源（seed_sources.POLICY_SOURCES）",
+    )
     args = parser.parse_args()
 
     only = {k.strip() for k in args.only.split(",") if k.strip()}
-    sources = [s for s in MVP_SOURCES if not only or s["key"] in only]
+    catalog = [*MVP_SOURCES, *(POLICY_SOURCES if args.include_policy else [])]
+    sources = [s for s in catalog if not only or s["key"] in only]
     if not sources:
         print(f"ERROR: --only 未匹配到任何信源: {args.only}", file=sys.stderr)
         return 2

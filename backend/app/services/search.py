@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 import re
+import uuid
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -21,6 +22,7 @@ from sqlalchemy.orm import Session
 from app.core.config import Settings
 from app.core.embeddings import EmbeddingClient, EmbeddingError
 from app.core.llm import LLMClient, LLMError
+from app.core.observability import current_scope, get_tracer
 from app.pipeline.tokenizer import tokenize_for_tsv
 
 logger = logging.getLogger(__name__)
@@ -186,6 +188,8 @@ _BASE_SELECT = """
 SELECT c.id AS chunk_id, c.article_id, c.content,
        a.title, a.url, a.category, a.final_score, a.published_at,
        s.name AS source_name, s.credibility_tier
+"""
+_BASE_FROM = """
 FROM article_chunks c
 JOIN articles a ON a.id = c.article_id
 JOIN sources s ON s.id = a.source_id
@@ -209,6 +213,24 @@ def hybrid_search(
     top_k = max(1, min(int(top_k), 50))
     candidate_k = max(top_k, min(int(candidate_k), 100))
 
+    # T-19 检索 span（/qa 内嵌于运行 trace；/search 独立请求自建 trace 并立即 flush）
+    scope = current_scope()
+    tracer = get_tracer(settings)
+    standalone = not (scope and scope.trace_id)
+    trace_id = scope.trace_id if scope and scope.trace_id else tracer.trace_id(f"ai-radar:search:{uuid.uuid4().hex}")
+    search_span = tracer.span(
+        trace_id,
+        "search.hybrid",
+        input={"query": query[:200], "top_k": top_k, "candidate_k": candidate_k},
+        metadata={
+            "run_id": scope.run_id if scope else None,
+            "agent_name": scope.agent if scope else None,
+            "strategy": "keyword_tsquery_or + vector_hnsw + RRF(k=60)",
+            "top_k": top_k,
+            "filters": {k: v for k, v in (filters.__dict__.items() if filters else []) if v is not None},
+        },
+    )
+
     params: dict[str, Any] = {"limit": candidate_k}
     where = _filter_sql(filters, params)
 
@@ -219,7 +241,7 @@ def hybrid_search(
             dict(r._mapping)
             for r in db.execute(
                 text(
-                    f"{_BASE_SELECT} WHERE {where} AND c.tsv IS NOT NULL "
+                    f"{_BASE_SELECT}{_BASE_FROM} WHERE {where} AND c.tsv IS NOT NULL "
                     "AND c.tsv @@ to_tsquery('simple', :q) "
                     "ORDER BY ts_rank(c.tsv, to_tsquery('simple', :q)) DESC LIMIT :limit"
                 ),
@@ -236,7 +258,8 @@ def hybrid_search(
             dict(r._mapping)
             for r in db.execute(
                 text(
-                    f"{_BASE_SELECT} WHERE {where} AND c.embedding IS NOT NULL "
+                    f"{_BASE_SELECT}, 1 - (c.embedding <=> CAST(:vec AS vector)) AS similarity"
+                    f"{_BASE_FROM} WHERE {where} AND c.embedding IS NOT NULL "
                     "AND (c.embedding_model = :model OR c.embedding_model IS NULL) "
                     "ORDER BY c.embedding <=> CAST(:vec AS vector) LIMIT :limit"
                 ),
@@ -249,6 +272,24 @@ def hybrid_search(
 
     fused = rrf_fuse(keyword_rows, vector_rows, limit=max(top_k * 3, top_k)) if (keyword_rows or vector_rows) else []
     results = dedupe_by_article(fused, limit=top_k)
+    if tracer.enabled:
+        top_preview = [
+            {
+                "article_id": int(r.get("article_id")) if r.get("article_id") is not None else None,
+                "chunk_id": int(r.get("chunk_id")) if r.get("chunk_id") is not None else None,
+                "rrf_score": round(float(r.get("rrf_score") or 0), 5),
+            }
+            for r in results[:10]
+        ]
+        search_span.update(
+            output={
+                "results": len(results), "keyword_candidates": len(keyword_rows),
+                "vector_candidates": len(vector_rows), "top_results": top_preview,
+            },
+            metadata={"vector_ok": vector_ok, "keyword_candidates": len(keyword_rows), "vector_candidates": len(vector_rows)},
+        ).end()
+        if standalone:
+            tracer.flush()
     return {
         "query": query,
         "results": results,
@@ -312,7 +353,40 @@ def answer_question(
         db, settings, question, filters=filters, top_k=top_k, embeddings=embeddings
     )
     results = search["results"]
+    scope = current_scope()
+    tracer = get_tracer(settings)
+    trace_id = scope.trace_id if scope and scope.trace_id else None
+
+    def _trace_response(
+        answer_text: str, used_citations: list[dict[str, Any]], *, tokens_in: int, tokens_out: int,
+        model: str | None, refusal: bool,
+    ) -> None:
+        if not tracer.enabled or not trace_id:
+            return
+        tracer.span(
+            trace_id,
+            "qa.response",
+            input={"question": question[:300], "top_k": top_k},
+            output={
+                "answer_preview": (answer_text or "")[:500],
+                "citation_article_ids": [c.get("article_id") for c in used_citations],
+                "citations": len(used_citations),
+            },
+            metadata={
+                "run_id": scope.run_id if scope else None,
+                "retrieved": len(results),
+                "vector_ok": search["vector_ok"],
+                "citation_ids": [c.get("article_id") for c in used_citations],
+                "refusal": refusal,
+                "tokens_in": tokens_in,
+                "tokens_out": tokens_out,
+                "model": model,
+                "prompt_version": "qa.v1",
+            },
+        ).end()
+
     if not results:
+        _trace_response(NO_EVIDENCE_ANSWER, [], tokens_in=0, tokens_out=0, model=None, refusal=True)
         return {
             "answer": NO_EVIDENCE_ANSWER,
             "citations": [],
@@ -343,12 +417,18 @@ def answer_question(
         for n in invalid:
             answer = answer.replace(f"[{n}]", "")
         answer = answer.strip()
+    used_citations = [citations[n] for n in used]
+    model_name = resp.model or settings.llm("strong").model
+    _trace_response(
+        answer, used_citations, tokens_in=resp.tokens_in, tokens_out=resp.tokens_out,
+        model=model_name, refusal=answer == NO_EVIDENCE_ANSWER,
+    )
     return {
         "answer": answer,
-        "citations": [citations[n] for n in used],
+        "citations": used_citations,
         "retrieved": len(results),
         "vector_ok": search["vector_ok"],
         "tokens_in": resp.tokens_in,
         "tokens_out": resp.tokens_out,
-        "model": resp.model or settings.llm("strong").model,
+        "model": model_name,
     }

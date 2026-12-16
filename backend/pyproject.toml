@@ -41,6 +41,15 @@ trend = [
 storage = [
     "boto3>=1.34",
 ]
+# 本地 Embedding（local_onnx：bge-m3 ONNX CPU 推理）
+embedding = [
+    "onnxruntime>=1.18",
+    "tokenizers>=0.20",
+]
+# 三期：MCP Server（只读工具，供外部 Agent 调用）
+mcp = [
+    "mcp>=1.0",
+]
 dev = [
     "pytest>=8.0",
     "pytest-asyncio>=0.23",

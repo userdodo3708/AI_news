@@ -14,7 +14,9 @@ export const NAV_ITEMS: NavItem[] = [
   { key: "/sources", href: "/sources", label: "信源与采集", phase: "一期" },
   { key: "/runs", href: "/runs", label: "Agent 运行追踪", phase: "一期" },
   { key: "/trends", href: "/trends", label: "趋势看板", phase: "二期" },
+  { key: "/knowledge", href: "/knowledge", label: "知识库", phase: "二期" },
   { key: "/graph", href: "/graph", label: "实体与主题图谱", phase: "三期" },
   { key: "/subscriptions", href: "/subscriptions", label: "订阅管理", phase: "三期" },
+  { key: "/notifications", href: "/notifications", label: "通知中心", phase: "三期" },
   { key: "/reviews", href: "/reviews", label: "人工审核台", phase: "一期" },
 ];

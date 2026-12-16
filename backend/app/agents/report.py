@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
@@ -18,7 +19,19 @@ from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
 from app.core.llm import LLMClient
-from app.db.models import Article, ArticleTopic, Report, ReportCitation, Source
+from app.core.observability import current_scope, get_tracer, trace_scope
+from app.db.models import (
+    Article,
+    ArticleTopic,
+    Entity,
+    KnowledgeCitation,
+    KnowledgeItem,
+    Report,
+    ReportCitation,
+    Source,
+    Topic,
+    TrendSignal,
+)
 from app.runtime.context import AgentContext
 from app.runtime.errors import AgentError, AgentNotImplementedError
 from app.runtime.recorder import record_step
@@ -40,6 +53,13 @@ CATEGORY_LABELS = {
 }
 
 REPORT_TYPE_LABELS = {"daily": "每日简报", "weekly": "周报", "topic": "专题报告", "custom": "定制报告"}
+
+TREND_TYPE_LABELS = {
+    "emerging": "新兴话题",
+    "surging": "热度飙升",
+    "declining": "热度衰退",
+    "co_occurrence": "实体共现",
+}
 
 
 @dataclass(frozen=True)
@@ -77,11 +97,24 @@ def _as_date(value: datetime | None) -> date | None:
     return value.date() if value else None
 
 
+def _rewrite_article_refs(text: str, ref_map: dict[int, int]) -> str:
+    """把趋势/知识文本里的 [article_id] 改写为报告引用号 [n]；无法映射的引用移除。"""
+    def repl(match: re.Match[str]) -> str:
+        article_id = int(match.group(1))
+        ref = ref_map.get(article_id)
+        return f"[{ref}]" if ref else ""
+
+    return re.sub(r"\[(\d+)\]", repl, text or "")
+
+
 def render_report(
     report_type: str,
     start: date,
     end: date,
     items: list[ReportArticle],
+    *,
+    trends: list[dict[str, Any]] | None = None,
+    knowledge: list[dict[str, Any]] | None = None,
 ) -> tuple[str, str, list[ReportArticle]]:
     """渲染 Markdown；返回 (标题, 正文, 引用文章列表)。"""
     label = REPORT_TYPE_LABELS.get(report_type, "报告")
@@ -124,6 +157,27 @@ def render_report(
         for entry in bucket:
             ref = ref_map[entry.article_id]
             lines.append(f"- [{entry.title}]({entry.url})（{entry.source_name}，{entry.final_score:.2f} 分）[{ref}]")
+        lines.append("")
+
+    if trends:
+        lines.append("## 趋势信号")
+        lines.append("")
+        for signal in trends:
+            label = TREND_TYPE_LABELS.get(str(signal.get("trend_type") or ""), str(signal.get("trend_type") or ""))
+            name = str(signal.get("name") or "")
+            explanation = _rewrite_article_refs(str(signal.get("explanation") or ""), ref_map).strip()
+            if not explanation:
+                continue
+            lines.append(f"- **{label}｜{name}** —— {explanation}")
+        lines.append("")
+
+    if knowledge:
+        lines.append("## 知识沉淀")
+        lines.append("")
+        for item in knowledge:
+            content = _rewrite_article_refs(str(item.get("content") or "").replace("\n", " "), ref_map)
+            refs = "".join(f"[{ref}]" for ref in item.get("refs") or [])
+            lines.append(f"- **{item.get('title', '')}** —— {content[:180]}{refs}")
         lines.append("")
 
     if unverified:
@@ -196,7 +250,7 @@ class ReportAgent:
             )
             for article, source in rows
         ]
-        title, content, cited = render_report(report_type, start, end, items)
+        title, content, cited = self._render(db, report_type, start, end, items)
 
         report = db.scalar(
             select(Report)
@@ -253,6 +307,32 @@ class ReportAgent:
             },
         )
         ctx.step_no += 1
+        # T-18 报告生成与引用挂载 span（模板化生成，无 LLM 调用；引用完整性由 Reviewer 随后校验）
+        scope = current_scope()
+        tracer = get_tracer(self.settings)
+        if scope and scope.trace_id and tracer.enabled:
+            tracer.span(
+                scope.trace_id,
+                "report.generate_report",
+                input={"report_type": report_type, "period_start": start.isoformat(), "period_end": end.isoformat(), "topic_id": topic_id},
+                output={
+                    "report_id": report.id, "title": report.title, "status": report.status,
+                    "citations": len(cited), "articles": len(items),
+                },
+                metadata={
+                    "run_id": ctx.run_id,
+                    "report_id": report.id,
+                    "report_type": report_type,
+                    "period": f"{start.isoformat()}~{end.isoformat()}",
+                    "citations": len(cited),
+                    "articles": len(items),
+                    "dangling_citations": 0,
+                    "generation_method": "template",
+                    "model_version": None,
+                    "prompt_version": None,
+                    "requires_human_review": True,
+                },
+            ).end()
         return {
             "report_id": report.id,
             "report_type": report_type,
@@ -263,6 +343,111 @@ class ReportAgent:
             "citations": len(cited),
             "title": report.title,
         }
+
+    def _render(
+        self, db: Session, report_type: str, start: date, end: date, items: list[ReportArticle]
+    ) -> tuple[str, str, list[ReportArticle]]:
+        trends: list[dict[str, Any]] = []
+        knowledge: list[dict[str, Any]] = []
+        if report_type == "weekly":
+            trends, knowledge, extra_ids = self._load_insights(db, start, end)
+            if extra_ids:
+                items = self._append_missing_articles(db, items, extra_ids)
+        return render_report(report_type, start, end, items, trends=trends, knowledge=knowledge)
+
+    def _load_insights(
+        self, db: Session, start: date, end: date
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], set[int]]:
+        """周报补充：周期内趋势信号与知识条目，并返回需要纳入引用的文章 id。"""
+        tz = ZoneInfo(self.settings.app_timezone)
+        start_dt = datetime.combine(start, time.min, tzinfo=tz).astimezone(UTC)
+        end_dt = datetime.combine(end, time.max, tzinfo=tz).astimezone(UTC)
+        topics = {int(t.id): t.name for t in db.scalars(select(Topic)).all()}
+        entities = {int(e.id): e.canonical_name for e in db.scalars(select(Entity)).all()}
+        signals = db.scalars(
+            select(TrendSignal)
+            .where(TrendSignal.period_end.between(start, end))
+            .order_by(TrendSignal.strength.desc().nullslast(), TrendSignal.id.desc())
+            .limit(8)
+        ).all()
+        trends: list[dict[str, Any]] = []
+        extra_ids: set[int] = set()
+        for signal in signals:
+            evidence_ids = [
+                int(item["article_id"])
+                for item in (signal.evidence or [])
+                if isinstance(item, dict) and item.get("article_id")
+            ]
+            if not evidence_ids:
+                continue
+            name = ""
+            if signal.topic_id is not None:
+                name = topics.get(int(signal.topic_id), "")
+            elif signal.entity_id is not None:
+                name = entities.get(int(signal.entity_id), "")
+            trends.append(
+                {
+                    "trend_type": signal.trend_type,
+                    "name": name,
+                    "explanation": signal.explanation or "",
+                    "evidence": evidence_ids,
+                }
+            )
+            extra_ids.update(evidence_ids)
+
+        knowledge_rows = db.scalars(
+            select(KnowledgeItem)
+            .join(KnowledgeCitation, KnowledgeCitation.knowledge_item_id == KnowledgeItem.id)
+            .join(Article, Article.id == KnowledgeCitation.article_id)
+            .where(
+                KnowledgeItem.status.in_(("active", "disputed")),
+                or_(Article.analyzed_at.between(start_dt, end_dt), Article.published_at.between(start_dt, end_dt)),
+            )
+            .order_by(KnowledgeItem.id.desc())
+            .limit(8)
+        ).unique().all()
+        knowledge: list[dict[str, Any]] = []
+        for item in knowledge_rows:
+            article_ids = [
+                int(row)
+                for row in db.scalars(
+                    select(KnowledgeCitation.article_id).where(KnowledgeCitation.knowledge_item_id == item.id)
+                ).all()
+            ]
+            if not article_ids:
+                continue
+            knowledge.append({"title": item.title, "content": item.content, "refs": article_ids[:3]})
+            extra_ids.update(article_ids)
+        return trends, knowledge, extra_ids
+
+    @staticmethod
+    def _append_missing_articles(
+        db: Session, items: list[ReportArticle], extra_ids: set[int]
+    ) -> list[ReportArticle]:
+        known = {item.article_id for item in items}
+        missing = [aid for aid in sorted(extra_ids) if aid not in known]
+        if not missing:
+            return items
+        rows = db.execute(
+            select(Article, Source)
+            .join(Source, Source.id == Article.source_id)
+            .where(Article.id.in_(missing), Article.duplicate_of.is_(None))
+        ).all()
+        extras = [
+            ReportArticle(
+                article_id=int(article.id),
+                title=article.title,
+                url=article.url,
+                summary=article.summary,
+                category=article.category or "other",
+                final_score=float(article.final_score or 0),
+                published_at=_as_date(article.published_at or article.analyzed_at),
+                source_name=source.name,
+                credibility_tier=int(source.credibility_tier),
+            )
+            for article, source in rows
+        ]
+        return [*items, *sorted(extras, key=lambda a: a.final_score, reverse=True)]
 
     def _select_articles(
         self, db: Session, start: date, end: date, min_score: float, topic_id: int | None
@@ -306,16 +491,24 @@ class ReportAgent:
             date_to=params.get("date_to"),
             min_score=float(params["min_score"]) if params.get("min_score") is not None else None,
         )
+        scope = current_scope()
         try:
-            result = answer_question(
-                ctx.db,
-                self.settings,
-                self.llm,
-                question,
-                filters=filters,
-                top_k=int(params.get("top_k") or 8),
-                embeddings=self.embeddings,
-            )
+            with trace_scope(
+                scope.trace_id if scope else None,
+                run_id=ctx.run_id,
+                agent="qa",
+                stage="answer",
+                prompt_version="qa.v1",
+            ):
+                result = answer_question(
+                    ctx.db,
+                    self.settings,
+                    self.llm,
+                    question,
+                    filters=filters,
+                    top_k=int(params.get("top_k") or 8),
+                    embeddings=self.embeddings,
+                )
         except SearchError as exc:
             raise AgentError(str(exc)) from exc
         ctx.tokens_used += int(result["tokens_in"]) + int(result["tokens_out"])

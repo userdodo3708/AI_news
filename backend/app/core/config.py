@@ -63,6 +63,10 @@ class Settings(BaseSettings):
     embedding_dim: int = 1024
     embedding_base_url: str | None = None
     embedding_api_key: str | None = None
+    # local_onnx：直接加载本地 ModelScope/HuggingFace 目录（含 onnx/model.onnx + tokenizer.json）
+    embedding_model_path: str | None = None
+    embedding_max_length: int = 8192
+    embedding_onnx_threads: int = 0  # 0 = onnxruntime 默认
 
     # ---- LLM 三档路由（Q2）----
     llm_small_provider: str = ""
@@ -137,6 +141,44 @@ class Settings(BaseSettings):
     # ---- 质量流程（Q17）----
     human_spot_check_daily: int = 10
     report_auto_publish: bool = False
+
+    # ---- Knowledge Agent（DEVELOPMENT_PLAN §6.2.4 / §6.3 / §6.6）----
+    event_merge_similarity: float = 0.85  # 事件归并：文章向量与事件质心余弦
+    event_title_overlap_min: float = 0.3  # 标题 jieba 词集合 Jaccard 下限
+    event_entity_overlap_min: float = 0.5  # 实体重叠下限（与标题条件二选一）
+    event_active_window_days: int = 7  # 只与最近 N 天活跃事件比较
+    knowledge_min_score: float = 75.0  # ≥ 该分数才做知识沉淀
+    knowledge_max_items_per_article: int = 1
+    topic_max_tags_per_article: int = 5
+
+    # ---- Trend Agent（DEVELOPMENT_PLAN §6.2.5）----
+    trend_window_days: int = 7
+    trend_recompute_days: int = 14
+    trend_emerging_min_events: int = 3
+    trend_emerging_prior_days: int = 30
+    trend_surge_growth: float = 1.0  # 7 日增长率阈值（100%）
+    trend_decline_growth: float = -0.4  # 连续 3 天 ≤ -40%
+    trend_cooccurrence_min_events: int = 3
+    trend_cooccurrence_lift: float = 1.5
+    external_signal_min_interval_hours: int = 24
+    external_signal_timeout_seconds: float = 10.0
+
+    # ---- 报告事实核查（§6.2.7，LLM 通道）----
+    report_fact_check_sentences: int = 6  # 每份报告抽样核查的句子数上限
+
+    # ---- 订阅与通知（§6.2.8 / §8.3，三期）----
+    default_user_email: str = "system@ai-radar.local"
+    subscription_scan_days: int = 2  # 每轮匹配回看天数
+    notification_max_attempts: int = 3
+    notification_retry_backoff_seconds: float = 5.0
+    webhook_url: str = ""  # 全局 Webhook 接收地址（Q10 待提供）
+    webhook_signing_secret: str = ""
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_from: str = ""
+    smtp_use_tls: bool = True
 
     # ---- Webhook 回调 ----
     webhook_signing_secret: str | None = None

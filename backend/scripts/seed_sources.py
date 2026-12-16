@@ -261,9 +261,61 @@ MVP_SOURCES: list[dict] = [
 ]
 
 
+# 三期政策与监管信源（sources.md 第六节）；默认不写入，需 --include-policy
+POLICY_SOURCES: list[dict] = [
+    {
+        "key": "eu_ai_act",
+        "name": "欧盟 AI Act 官方信息",
+        "source_type": "policy",
+        "homepage_url": "https://artificialintelligenceact.eu/",
+        "feed_url": None,
+        "fetch_method": "html",
+        "language": "en",
+        "credibility_tier": 1,
+        "source_weight": 1.0,
+        "fetch_interval_minutes": 720,
+        "store_full_text": False,
+        "config": {"category_hint": "policy", "region": "EU"},
+    },
+    {
+        "key": "nist_ai",
+        "name": "NIST AI",
+        "source_type": "policy",
+        "homepage_url": "https://www.nist.gov/artificial-intelligence",
+        "feed_url": None,
+        "fetch_method": "html",
+        "language": "en",
+        "credibility_tier": 1,
+        "source_weight": 1.0,
+        "fetch_interval_minutes": 720,
+        "store_full_text": False,
+        "config": {"category_hint": "policy", "region": "US"},
+    },
+    {
+        "key": "cac_gov_cn",
+        "name": "国家网信办",
+        "source_type": "policy",
+        "homepage_url": "http://www.cac.gov.cn/",
+        "feed_url": None,
+        "fetch_method": "html",
+        "language": "zh",
+        "credibility_tier": 1,
+        "source_weight": 1.0,
+        "fetch_interval_minutes": 720,
+        "store_full_text": False,
+        "config": {"category_hint": "policy", "region": "CN"},
+    },
+]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Seed MVP sources into PostgreSQL")
     parser.add_argument("--dry-run", action="store_true", help="只打印，不写数据库")
+    parser.add_argument(
+        "--include-policy",
+        action="store_true",
+        help="同时写入三期政策/监管信源（sources.md 第六节）",
+    )
     parser.add_argument(
         "--update-existing",
         action="store_true",
@@ -279,6 +331,7 @@ def main() -> int:
     if len(MVP_SOURCES) != 15:
         print(f"ERROR: MVP 信源数量应为 15，当前 {len(MVP_SOURCES)}", file=sys.stderr)
         return 1
+    seed_list = [*MVP_SOURCES, *(POLICY_SOURCES if args.include_policy else [])]
 
     enabled_keys: set[str] | None = None
     reported_keys: set[str] = set()
@@ -291,14 +344,14 @@ def main() -> int:
         }
 
     if args.dry_run:
-        for s in MVP_SOURCES:
+        for s in seed_list:
             flag = "enabled" if enabled_keys and s["key"] in enabled_keys else "disabled"
             line = (
                 f"[dry-run] {s['key']:<18} T{s['credibility_tier']} w={s['source_weight']} "
                 f"{flag} {s['homepage_url']}"
             )
             print(line)
-        print(f"[dry-run] 共 {len(MVP_SOURCES)} 个信源")
+        print(f"[dry-run] 共 {len(seed_list)} 个信源")
         return 0
 
     from sqlalchemy import select
@@ -312,7 +365,7 @@ def main() -> int:
     skipped = 0
     try:
         with SessionLocal() as db:
-            for s in MVP_SOURCES:
+            for s in seed_list:
                 existing = db.scalar(select(Source).where(Source.name == s["name"]).limit(1))
                 enabled = s.get("enabled", False)
                 if enabled_keys is not None:

@@ -19,6 +19,7 @@ from sqlalchemy.orm import sessionmaker
 from app.agents.orchestrator import AGENT_MAX_STEPS
 from app.agents.registry import AgentRegistry
 from app.core.config import Settings
+from app.core.observability import get_tracer, trace_scope
 from app.db.models import AgentRun
 from app.db.session import SessionLocal
 from app.graph.state import RadarState
@@ -63,10 +64,20 @@ def make_plan_node(
                 max_steps=AGENT_MAX_STEPS["orchestrator"],
                 db=db,
             )
+            tracer = get_tracer(settings)
+            trace_id = run.langfuse_trace_id
+            plan_obs = tracer.span(
+                trace_id,
+                "orchestrator.plan",
+                input={"goal": (state.get("goal") or "")[:300]},
+                metadata={"run_id": run_id, "agent_name": "orchestrator"},
+            )
             try:
-                output = registry.get("orchestrator").plan(ctx)
+                with trace_scope(trace_id, run_id=run_id, agent="orchestrator", stage="plan"):
+                    output = registry.get("orchestrator").plan(ctx)
             except Exception as exc:  # noqa: BLE001
                 msg = f"plan 失败: {type(exc).__name__}: {exc}"
+                plan_obs.update(level="ERROR", status_message=msg[:400], output={"error": msg[:500]}).end()
                 record_step(db, run_id, agent_name="orchestrator", status="error", error=msg)
                 run.status, run.error, run.finished_at = "failed", msg[:2000], _now()
                 db.commit()
@@ -104,6 +115,24 @@ def make_plan_node(
             run.token_budget = planned_budget
             run.max_steps = planned_steps
             db.commit()
+            # T-02 Orchestrator 规划 span
+            plan_obs.update(
+                output={
+                    "intent": output.intent,
+                    "nodes": [f"{n.id}:{n.agent}.{n.action}" for n in output.plan.nodes],
+                    "requires_human_review": bool(output.requires_human_review),
+                },
+                metadata={
+                    "run_id": run_id,
+                    "agent_name": "orchestrator",
+                    "intent": output.intent,
+                    "template": ctx.step_no == 0,
+                    "node_count": len(plan_nodes),
+                    "token_budget": planned_budget,
+                    "max_steps": planned_steps,
+                    "requires_human_review": bool(output.requires_human_review),
+                },
+            ).end()
             return {
                 "intent": output.intent,
                 "plan": {"nodes": plan_nodes},
@@ -145,6 +174,14 @@ def make_execute_node(
                     return node["id"], None, "任务已取消"
                 remaining = int(run.token_budget or settings.default_token_budget) - int(run.tokens_used or 0)
                 if remaining <= 0:
+                    get_tracer(settings).event(
+                        run.langfuse_trace_id,
+                        "runtime.budget_exhausted",
+                        metadata={
+                            "run_id": run_id, "node_id": node["id"],
+                            "tokens_used": int(run.tokens_used or 0), "token_budget": run.token_budget,
+                        },
+                    )
                     return node["id"], None, f"BudgetExceeded: 任务 token 预算耗尽（已用 {run.tokens_used}）"
                 agent_name = node["agent"]
                 agent = registry.get(agent_name)
@@ -160,9 +197,24 @@ def make_execute_node(
                     db=db,
                 )
                 try:
-                    result = agent.run(ctx, action=node.get("action"))
+                    with trace_scope(
+                        run.langfuse_trace_id,
+                        run_id=run_id,
+                        agent=agent_name,
+                        metadata={"node_id": node["id"]},
+                    ):
+                        result = agent.run(ctx, action=node.get("action"))
                     return node["id"], result, None
                 except Exception as exc:  # noqa: BLE001
+                    get_tracer(settings).event(
+                        run.langfuse_trace_id,
+                        "runtime.node_failed",
+                        metadata={
+                            "run_id": run_id, "node_id": node["id"], "agent_name": agent_name,
+                            "error": f"{type(exc).__name__}: {exc}"[:300],
+                        },
+                        level="ERROR",
+                    )
                     return node["id"], None, f"{type(exc).__name__}: {exc}"
 
         results: list[tuple[str, dict[str, Any] | None, str | None]]

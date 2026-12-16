@@ -10,7 +10,7 @@ WORKDIR /srv/backend
 # 先装依赖以利用构建缓存；extras 可按部署需要裁剪
 COPY backend/pyproject.toml ./pyproject.toml
 COPY backend/app ./app
-RUN pip install --upgrade pip && pip install ".[collector,agent,storage]"
+RUN pip install --upgrade pip && pip install ".[collector,agent,storage,embedding]"
 
 COPY backend/scripts ./scripts
 COPY backend/alembic ./alembic

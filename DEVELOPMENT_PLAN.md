@@ -4,7 +4,7 @@
 > 历史：v0.4（2026-12-14 Q19 审核通过：T-01~T-24 轨迹埋点及命名约定、评估对接映射全部采纳，已并入 §6.9 成为正式规范）；v0.3（2026-12-14 同步 `CLAUDE.md` 新增约束「项目关键节点进行轨迹埋点，先列出符合 Langfuse 评估的轨迹位置信息进行人工审核，符合条件后并入项目规范」：新增 §6.9 与候选清单 `docs/langfuse-trace-points.md`；新增 `README.md` 与 `docs/REQUIREMENT_TRACEABILITY_MATRIX.md` 需求追踪矩阵）；v0.2（2026-12-14 评审通过：Q1~Q18 按建议默认值执行，S1~S10 已合入 `schema.sql`，决议记录见 `docs/review-decisions.md`）；v0.1（初稿）
 > 日期：2026-12-15
 > 依据：`CLAUDE.md`、`schema.sql`、`sources.md`
-> 状态：本文档为项目执行的基线计划。标注 **【既定】** 的内容直接来自上述三份文档；标注 **【建议】** 的是本计划为补全 `CLAUDE.md`「待补充」章节给出的初稿或默认值；标注 **【待确认】** 的事项已统一迁入 `docs/IMPLEMENTATION-PLAN.md` 第 3 章（Q1~Q19 均已确认按建议默认值执行）。
+> 状态：本文档为项目执行的基线计划。标注 **【既定】** 的内容直接来自上述三份文档；标注 **【建议】** 的是本计划为补全 `CLAUDE.md`「待补充」章节给出的初稿或默认值；标注 **【待确认】** 的事项已统一迁入 `docs/IMPLEMENTATION-PLAN.md` 第 3 章（Q1~Q18 已确认按建议默认值执行，Q19 全部采纳，Q20 改用 GitHub API，详见 `docs/review-decisions.md`）。
 > 需求完成度与实现映射见 `docs/REQUIREMENT_TRACEABILITY_MATRIX.md`；里程碑/风险/审核清单见 `docs/IMPLEMENTATION-PLAN.md`；开发进度见 `docs/PROGRESS.md`；遗留问题与补全计划见 `docs/TECHNICAL-DEBT.md`。
 
 ---
@@ -140,7 +140,7 @@ ai-radar/
 │   │   │   ├── config.py          # pydantic-settings，读取环境变量
 │   │   │   ├── security.py        # JWT、密码哈希、RBAC 依赖
 │   │   │   ├── llm.py             # 模型路由（按任务 → 模型档位）、token 计数
-│   │   │   ├── embeddings.py      # bge-m3 客户端（1024 维）
+│   │   │   ├── embeddings.py      # Embedding 客户端（本地 ONNX bge-m3 / OpenAI 兼容 / TEI，1024 维）
 │   │   │   ├── storage.py         # S3/MinIO 客户端
 │   │   │   ├── observability.py   # Langfuse trace 封装
 │   │   │   └── logging.py
@@ -199,7 +199,9 @@ ai-radar/
 | 前端 | React + Next.js | App Router + TypeScript；图表库待定（见 Q13） |
 | 可观测性 | Langfuse | 每次 `agent_runs` 记录 `langfuse_trace_id`，节点/LLM 调用为 span；记录 token 与成本 |
 
-**Embedding 约束【既定】**：使用支持中英文混合检索的模型（建议 bge-m3，1024 维）。更换模型时必须同步修改所有 `vector(1024)` 字段并重建索引。落地时在 `app/core/embeddings.py` 中暴露 `EMBEDDING_MODEL_ID`、`EMBEDDING_DIM`，并提供 `scripts/reindex_embeddings.py`（三期前完成即可，二期前至少留接口）。
+**Embedding 约束【既定】**：使用支持中英文混合检索的模型（建议 bge-m3，1024 维）。更换模型时必须同步修改所有 `vector(1024)` 字段并重建索引。落地时在 `app/core/embeddings.py` 中暴露模型标识与维度，并提供 `scripts/reindex_embeddings.py`。
+
+> 落地现状（2026-12-16）：`EmbeddingClient` 支持三种接入——`local_onnx`（本地 ONNX Runtime CPU 直接加载模型目录，当前使用 ModelScope 下载的 `D:/models/bge-m3`，容器内经 compose 只读挂载到 `/models/bge-m3`）、`openai_compatible`/`ollama`、`tei`；维度由 `EMBEDDING_DIM=1024` 强校验。`scripts/reindex_embeddings.py` 已实现（默认只补 `embedding IS NULL` 或 `embedding_model` 不一致的 chunk，支持 `--all`/`--limit`/`--dry-run`），更换模型或路径后必须执行以保持向量空间一致。
 
 ---
 
@@ -817,7 +819,7 @@ arXiv（cs.AI / cs.CL / cs.LG）、Hugging Face Daily Papers、OpenAI News、Ant
 | `dedup` | 100 对（含正负例）文章对 | 精确率、召回率 | P ≥ 95%，R ≥ 90% | 调整阈值/换 Embedding |
 | `qa` | 50 个问题 + 标准引用文章 | 引用正确率、无答案问题拒答率 | 引用正确率 ≥ 95% | 更换问答模型/检索策略 |
 
-- 每次更换模型或提示词**必须**跑回归：`scripts/eval_regression.py` 生成 `model_version + prompt_version` 批次，与新结果对比并输出差异报告（写入 `eval_results`）。
+- 每次更换模型或提示词**必须**跑回归：`scripts/eval_regression.py` 生成 `model_version + prompt_version` 批次，与新结果对比并输出差异报告（写入 `eval_results`）。落地现状（2026-12-16）：脚本已覆盖 `qa`（Recall@K）、`summary`（证据可定位率，`--judge` 追加 LLM 忠实度）、`classification`（`--judge` 重跑比对，accuracy/macro-F1）、`entity_extraction`（实体落地率/关系合法率）、`dedup`（chunk 向量 + L4 阈值，P/R）；指标函数在 `app/services/evaluation.py`；批次对比报告与 CI 门禁待补。
 - `eval_cases.input_ref` 指向固定输入（`article_id` 或样本快照），避免原文变更导致评估漂移。
 
 ### 12.2 在线质量 `reviews`【既定】
@@ -871,7 +873,7 @@ CI 建议（待确认托管平台，如 GitHub Actions）：lint（ruff）+ 类�
 | `worker-orchestration` / `worker-collect` / `worker-analyze` / `worker-knowledge` / `worker-trend` / `worker-report` / `worker-maintenance` | `Dockerfile.worker`（按 `-Q` 队列区分） | — | Celery worker |
 | `beat` | `Dockerfile.worker` | — | Celery Beat 唯一实例 |
 | `frontend` | `Dockerfile.frontend` | 3000 | Next.js |
-| `embedding`（可选） | 自托管 bge-m3 推理服务（如 TEI 类方案） | 内网 | 若 Q3 选择自托管则启用 |
+| `embedding`（可选） | 自托管 bge-m3 推理服务（如 TEI 类方案） | 内网 | 当前默认走**本地 ONNX 模型目录挂载**（`EMBEDDING_MODEL_DIR_HOST=/models/bge-m3` 只读挂载），无需独立服务；Q3 若改为自托管服务再启用 |
 | `langfuse`（可选 profile） | Langfuse 自托管或其云服务 | — | 若 Q8 选择云端则无需本服务 |
 
 ### 14.2 环境配置与密钥管理【建议】
@@ -879,7 +881,7 @@ CI 建议（待确认托管平台，如 GitHub Actions）：lint（ruff）+ 类�
 - 所有配置通过环境变量注入，`.env.example` 列出全部键名（不含真实值），`.env` 不入库（`.gitignore`）。
 - 密钥（LLM API Key、数据库密码、MinIO 密钥、JWT Secret、GitHub Token、Webhook Secret、Langfuse Key）生产环境用 Docker secrets / 云密钥管理服务注入，禁止明文提交仓库或打进前端镜像。
 - 前端只能使用 `NEXT_PUBLIC_*` 非敏感配置（API 基地址）。
-- 配置项分组：`APP_*`、`DATABASE_URL`、`REDIS_URL`、`S3_*`、`LLM_SMALL/MEDIUM/STRONG_{PROVIDER,MODEL,API_KEY,BASE_URL}`、`EMBEDDING_{PROVIDER,MODEL,DIM,BASE_URL}`、`LANGFUSE_*`、`JWT_SECRET`、`HEAT_FORMULA_VERSION`、`SCORING_VERSION`、`ALERT_WEBHOOK_URL`、`USER_AGENT`。
+- 配置项分组：`APP_*`、`DATABASE_URL`、`REDIS_URL`、`S3_*`、`LLM_SMALL/MEDIUM/STRONG_{PROVIDER,MODEL,API_KEY,BASE_URL}`、`EMBEDDING_{PROVIDER,MODEL,DIM,MODEL_PATH,MAX_LENGTH,ONNX_THREADS,BASE_URL,API_KEY}`、`LANGFUSE_*`、`JWT_SECRET`、`HEAT_FORMULA_VERSION`、`SCORING_VERSION`、`ALERT_WEBHOOK_URL`、`USER_AGENT`。
 
 ### 14.3 初始化流程【建议】
 
@@ -897,7 +899,7 @@ CI 建议（待确认托管平台，如 GitHub Actions）：lint（ruff）+ 类�
 
 - 里程碑与排期（阶段 0~3、各期 DoD、总时间线）
 - 风险与应对
-- 待人工审核确认事项清单（Q1~Q19）
+- 待人工审核确认事项清单（Q1~Q20）
 
 开发进度见 [docs/PROGRESS.md](docs/PROGRESS.md)，遗留问题与后续计划见 [docs/TECHNICAL-DEBT.md](docs/TECHNICAL-DEBT.md)。
 
@@ -918,6 +920,6 @@ CI 建议（待确认托管平台，如 GitHub Actions）：lint（ruff）+ 类�
 | `docs/PROGRESS.md` | 开发进度：阶段状态、已完成项、实测记录、下一步 | **随开发进度增量更新** |
 | `docs/TECHNICAL-DEBT.md` | 遗留问题、未实现功能、风险与后续补全计划 | 发现/关闭技术债时 |
 | `docs/REQUIREMENT_TRACEABILITY_MATRIX.md` | 需求追踪矩阵：需求 → 设计条款 → 代码/测试产物 → 状态 | **随开发进度增量更新**（每完成一项任务同步状态、产物路径与验证结果） |
-| `docs/review-decisions.md` | 人工评审决议记录（Q1~Q19） | 每次评审后追加 |
+| `docs/review-decisions.md` | 人工评审决议记录（Q1~Q20） | 每次评审后追加 |
 | `docs/langfuse-trace-points.md` | Langfuse 轨迹埋点候选清单与审核表 | 提交审核、审核通过/驳回、埋点变更时 |
 | `README.md` | 项目入口说明（现状、启动方式、目录导航） | 工程结构或启动方式变化时 |

@@ -32,7 +32,7 @@ def test_detect_intent(goal, intent):
     assert detect_intent(goal) == intent
 
 
-@pytest.mark.parametrize("intent", ["collect", "analyze", "trend", "report", "qa", "track", "composite"])
+@pytest.mark.parametrize("intent", ["collect", "analyze", "knowledge", "trend", "report", "qa", "track", "composite"])
 def test_build_plan_templates_are_valid(intent):
     out = build_plan(intent, "goal", Settings(_env_file=None))
     reparsed = OrchestratorOutput.model_validate(out.model_dump())
@@ -42,13 +42,35 @@ def test_build_plan_templates_are_valid(intent):
 
 def test_composite_template_chain_and_review_flag():
     out = build_plan("composite", FINAL_ACCEPTANCE_GOAL, Settings(_env_file=None))
-    assert [n.agent for n in out.plan.nodes] == ["collector", "analyst", "trend", "report", "reviewer"]
+    assert [n.agent for n in out.plan.nodes] == ["collector", "analyst", "knowledge", "trend", "report", "reviewer"]
     assert out.plan.nodes[0].depends_on == []
     assert out.plan.nodes[1].depends_on == ["n1"]
     assert out.plan.nodes[2].depends_on == ["n2"]
     assert out.plan.nodes[3].depends_on == ["n3"]
     assert out.plan.nodes[4].depends_on == ["n4"]
+    assert out.plan.nodes[5].depends_on == ["n5"]
     assert out.requires_human_review is True
+
+
+def test_trend_template_includes_knowledge_and_action_variants():
+    weekly = build_plan("trend", "分析本周 AI Agent 趋势", Settings(_env_file=None))
+    assert [n.agent for n in weekly.plan.nodes] == ["knowledge", "trend"]
+    assert weekly.plan.nodes[1].action == "weekly_trends"
+
+    metrics = build_plan("trend", "计算每日趋势指标", Settings(_env_file=None))
+    assert [n.agent for n in metrics.plan.nodes] == ["trend"]
+    assert metrics.plan.nodes[0].action == "compute_metrics"
+
+    capture = build_plan("trend", "趋势外部信号采集（GitHub/HN）", Settings(_env_file=None))
+    assert capture.plan.nodes[0].action == "capture_signals"
+
+
+def test_knowledge_intent_and_reconcile_action():
+    assert detect_intent("知识入库：事件聚类与知识沉淀") == "knowledge"
+    ingest = build_plan("knowledge", "知识入库：事件聚类与知识沉淀", Settings(_env_file=None))
+    assert ingest.plan.nodes[0].action == "ingest"
+    reconcile = build_plan("knowledge", "知识条目过期检查与实体归一", Settings(_env_file=None))
+    assert reconcile.plan.nodes[0].action == "reconcile"
 
 
 def test_report_and_qa_templates_use_real_agents():

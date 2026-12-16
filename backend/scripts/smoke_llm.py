@@ -30,6 +30,7 @@ if str(BACKEND_DIR) not in sys.path:
 import httpx  # noqa: E402
 
 from app.core.config import LLMConfig, Settings  # noqa: E402
+from app.core.embeddings import LOCAL_PROVIDERS, EmbeddingClient  # noqa: E402
 from app.core.http import make_http_client  # noqa: E402
 
 ANTHROPIC_VERSION = "2023-06-01"
@@ -134,23 +135,27 @@ def check_embedding(client: httpx.Client, settings: Settings, text: str = "ping"
         "status": "skipped",
         "detail": "",
     }
-    if not settings.embedding_base_url:
-        result["detail"] = "未配置 EMBEDDING_BASE_URL"
-        return result
-    url, headers, body = _embedding_request(settings, text)
     started = time.perf_counter()
     try:
-        resp = client.post(url, headers=headers, json=body)
-        result["latency_ms"] = int((time.perf_counter() - started) * 1000)
-        result["http_status"] = resp.status_code
-        if resp.status_code != 200:
-            preview = resp.text[:200].replace(settings.embedding_api_key or "\0", "***")
-            result.update({"status": "fail", "detail": f"HTTP {resp.status_code}: {preview}"})
-            return result
-        vec = _extract_embedding(settings.embedding_provider, resp.json())
+        if settings.embedding_provider.strip().lower() in LOCAL_PROVIDERS:
+            vec = EmbeddingClient(settings).embed_query(text)
+            result["latency_ms"] = int((time.perf_counter() - started) * 1000)
+        else:
+            if not settings.embedding_base_url:
+                result["detail"] = "未配置 EMBEDDING_BASE_URL"
+                return result
+            url, headers, body = _embedding_request(settings, text)
+            resp = client.post(url, headers=headers, json=body)
+            result["latency_ms"] = int((time.perf_counter() - started) * 1000)
+            result["http_status"] = resp.status_code
+            if resp.status_code != 200:
+                preview = resp.text[:200].replace(settings.embedding_api_key or "\0", "***")
+                result.update({"status": "fail", "detail": f"HTTP {resp.status_code}: {preview}"})
+                return result
+            vec = _extract_embedding(settings.embedding_provider, resp.json())
         result["dim_actual"] = len(vec)
         if not vec:
-            result.update({"status": "fail", "detail": "响应中未解析到向量"})
+            result.update({"status": "fail", "detail": "未解析到向量"})
             return result
         if len(vec) != settings.embedding_dim:
             result.update(
