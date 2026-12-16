@@ -4,6 +4,10 @@ on:
   push:
     branches: [main, master, develop]
   pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -22,11 +26,58 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
+          cache-dependency-path: backend/pyproject.toml
       - name: Install dependencies
-        run: pip install -e ".[dev]" feedparser
+        # 单元测试需要 agent(langgraph/langfuse)、collector(feedparser/trafilatura)、storage、mcp 等 extras；
+        # embedding / trend（onnxruntime、bertopic）不在 CI 中加载模型与聚类，故不安装
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev,agent,collector,storage,mcp]"
       - name: Ruff
         run: ruff check app scripts tests
-      - name: Pytest
+      - name: Pytest (unit)
+        run: pytest -q -m "not db"
+
+  backend-db:
+    name: Backend DB integration tests
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: airadar
+          POSTGRES_DB: airadar
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U airadar -d airadar"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      RUN_DB_TESTS: "1"
+      DATABASE_URL: postgresql+psycopg://airadar@localhost:5432/airadar
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/pyproject.toml
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev,agent,collector,storage,mcp]"
+      - name: Initialize database schema
+        # 使用 pgvector 镜像内的 psql 执行 schema.sql（创建扩展、27 张业务表与索引）
+        run: |
+          docker run --rm --network host -i pgvector/pgvector:pg16 \
+            psql -h localhost -U airadar -d airadar -v ON_ERROR_STOP=1 < ../schema.sql
+      - name: Pytest (with PostgreSQL)
         run: pytest -q
 
   frontend:
@@ -54,7 +105,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Validate compose file
+      - name: Validate compose file (default & frontend profile)
         run: |
           cp .env.example .env
           docker compose --env-file .env -f deploy/docker-compose.yml config --quiet
+          docker compose --env-file .env -f deploy/docker-compose.yml --profile frontend config --quiet

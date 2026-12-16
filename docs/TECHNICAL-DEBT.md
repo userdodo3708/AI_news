@@ -24,10 +24,10 @@
 | TD-04 | Report Agent：每日简报、周报、专题报告与 `report_citations` | **🟡 周报已含趋势/知识章节（2026-12-16）**；专题报告与 LLM 编辑视角未实现 | 专题综述与更强编辑质量待补 | **P2** | 专题报告模板（时间线/对比）、LLM 编辑摘要；正文 `[n]` 对应 `report_citations` | FR-RPT-01~04 |
 | TD-05 | Reviewer：事实校验、引用核查、去重校验、人工抽检 | **✅ 已关闭（2026-12-16）**：规则通道 + LLM `fact_check`（逐句核查引用证据，失败降级不阻断） | — | ✅ 关闭 | 验收：`test_report_insights.py`（核查抽样）、`test_phase1_db.py`；LLM 不可用时记录 skipped | FR-QA-01~04 |
 | TD-06 | 资讯/文章/信源/报告/审核 API | **✅ 二期补齐知识/实体/主题/图谱/趋势 API（2026-12-16）** | 评估用例管理 API 未实现 | **P2** | 按 §7.6 补评估用例/触发 API | FR-API-02~07 |
-| TD-07 | 前端业务页面 | **✅ 趋势看板与知识库页已实现（2026-12-16）**：`/trends`、`/knowledge` | 图谱页、订阅页仍为占位（三期） | **P2** | 三期图谱与订阅页 | FR-FE-01~10 |
+| TD-07 | 前端业务页面 | **✅ 已关闭（2026-12-16）**：二期 `/trends`、`/knowledge`，三期 `/graph`、`/entities/[id]`、`/subscriptions`、`/notifications` 均已上线，FR-FE-01~10 全部 ✅ | 运行追踪页 SSE 实时流未接入（FR-FE-09 备注） | ✅ 关闭 | 验收：`npm run typecheck` + `next build`（14 条路由）通过 | FR-FE-01~10 |
 | TD-08 | 认证与 RBAC（JWT、`/auth/*`、`/me`） | `users` 表与配置就绪；接口与密码哈希未接 | API 无鉴权，不能多用户/上线 | **P1** | 邮箱密码 + JWT（access/refresh）、argon2 哈希、admin/editor/viewer 依赖；不开放注册 | NFR-SEC-01、FR-API-08 |
-| TD-09 | Langfuse 轨迹埋点 T-01~T-24 | **🟡 部分完成（2026-12-16 补齐 T-12~T-14/T-17）**：已实现 T-01~T-11、T-12（`knowledge.event_cluster`）、T-13（`knowledge.topic_assign`）、T-14（`knowledge.write_item`）、T-15、T-17（`trend.explain` generation，真实强模型验证）、T-18~T-20 | cost_usd 仍为 0（未配置单价表）；T-16 人工中断已有 event；generation `modelId` 未持久化 | **P1（余项）** | 配置模型单价表计算 cost_usd；T-21~T-24 建议/可选按需；Langfuse 看板增加知识/趋势视图 | NFR-OBS-01/03 |
-| TD-10 | 评估集与回归（`eval_cases`/`eval_results`） | **🟡 六类任务已建（2026-12-16）**：qa/summary/classification/entity_extraction/dedup/importance_rank + `--judge`/`--compare`；实库 64 条用例、`eval_results` 146 条 | 样本量受现有文章限制；标注为产出基线（非人工金标）；CI 门禁未接入 | **P1（余项）** | 人工复核标注转金标；扩充样本到 §12.1 起步规模；`--compare` 接入 CI 门禁并输出对比报告 | NFR-QUAL-01/03 |
+| TD-09 | Langfuse 轨迹埋点 T-01~T-24 | **🟡 部分完成（2026-12-16 补齐 T-12~T-14/T-17）**：必填 17 项（T-01~T-06、T-08~T-10、T-12~T-15、T-17~T-20）全部落地；建议级 T-07、T-11 已落地，T-16（趋势指标计算与信号检测）尚无独立 span；`trend.explain` generation 经真实强模型验证 | cost_usd 仍为 0（未配置单价表）；generation `modelId` 未持久化；T-16、T-21~T-23（建议）与 T-24（可选）按需 | **P1（余项）** | 配置模型单价表计算 cost_usd；补 T-16 指标/信号 span；持久化 generation `modelId`；T-21~T-24 按需；Langfuse 看板增加知识/趋势视图 | NFR-OBS-01/03 |
+| TD-10 | 评估集与回归（`eval_cases`/`eval_results`） | **🟡 六类任务已建（2026-12-16）**：qa/summary/classification/entity_extraction/dedup/importance_rank + `--judge`/`--compare`；实库 64 条用例、`eval_results` 146 条（2026-12-16 实库核对；`PROGRESS.md` 中 53/145 为 seed 初始值） | 样本量受现有文章限制；标注为产出基线（非人工金标）；CI 门禁未接入 | **P1（余项）** | 人工复核标注转金标；扩充样本到 §12.1 起步规模；`--compare` 接入 CI 门禁并输出对比报告 | NFR-QUAL-01/03 |
 | TD-11 | Trend Agent 与外部信号（GitHub stars/forks、HN、指标与信号） | **✅ 已关闭（2026-12-16）**：`app/agents/trend.py` + `app/services/trends.py` + `app/collectors/external.py`：GitHub/HN 采集、`heat_v1` 每日指标 upsert（回溯 14 天）、emerging/surging/declining/co_occurrence、强模型证据化解读、Beat 调度 | 外部信号源仅 GitHub/HN（TD-D22）；BERTopic 未实现（TD-D21） | ✅ 关闭 | 验收：`test_phase2_db.py`（指标>0、emerging 有 evidence、外部信号 4 类）；真实库 43/47 指标行 | FR-TRD-01~04 |
 | TD-12 | 订阅与通知（站内/邮件/Webhook） | **✅ 已关闭（2026-12-16）**：`app/services/subscriptions.py`（四类目标匹配 + 关键词 AND + min_score 过滤、frequency 闸门、`(subscription_id, article_id)` 去重、SMTP 邮件、Webhook HMAC `X-AI-Radar-Signature` + 失败重试上限）、`app/workers/tasks/subscriptions.py`、`/api/v1/subscriptions`、`/api/v1/notifications`、`/subscriptions` 与 `/notifications` 前端页；Beat 增加 `match-subscriptions`(600s)/`deliver-notifications`(120s) | 「重大变化自动更新知识条目」未接通知通道（TD-D24） | ✅ 关闭 | 验收：`test_subscriptions_utils.py`、`test_phase3_db.py`（匹配/去重/签名头/失败重试/达上限跳过）；真实库匹配与投递接口 200 | FR-SUB-01~03 |
 | TD-13 | 实体/主题图谱页与图谱 API | **✅ 已关闭（2026-12-16）**：`/api/v1/graph`（实体/主题、depth 1~2）、`/entities/{id}`（详情 + 关系 + 文章）、`/entities/{id}/relations`；前端 `/graph`（ECharts force）、`/entities/[id]` | 图谱仅两跳、无布局持久化 | ✅ 关闭 | 验收：OpenAPI 路径存在、`test_phase2_db.py` 图谱查询；前端 `tsc` + `next build` 通过 | FR-API-04、FR-FE-04 |
@@ -35,7 +35,7 @@
 | TD-15 | MCP Server 封装内部工具 | **✅ 已关闭（2026-12-16）**：`app/mcp/server.py` 只读工具 `search_articles`/`get_article`/`search_knowledge`/`get_trend_overview`/`list_sources`（mcp 2.x `MCPServer`）；`scripts/run_mcp_server.py` 支持 stdio/sse/streamable-http + `--selftest`；接入说明写入 `docs/DEPLOYMENT.md` | 统一鉴权与限流未实现（内网 stdio 使用） | ✅ 关闭 | 验收：`test_mcp_server.py`（5 工具注册）；`--selftest` 5/5 OK（向量检索命中 article 28、趋势日期 2026-12-15、信源 18） | 技术栈 MCP |
 | TD-16 | Embedding 重建索引脚本 `reindex_embeddings.py` | **✅ 已关闭（2026-12-16）**：`backend/scripts/reindex_embeddings.py` 支持按 `embedding_model` 增量重算、`--all` 全量、`--limit`/`--batch-size`/`--dry-run`/`--database-url`；已用本地 ONNX `bge-m3` 全量重算 32 chunks（12.7s，2.52 chunk/s） | — | ✅ 关闭 | 已验收：换模型/路径后执行 `reindex_embeddings.py`（默认只补 `embedding IS NULL` 或 `embedding_model` 不一致的行），随后检索与评估回归通过（Recall@5 100%） | NFR-MODEL-01 |
 | TD-17 | 每信源验收样本与 Playwright 适配器 | 无 `tests/fixtures/sources/`；HTML 为通用启发式 | 源改版时回归不足；JS 壳页（机器之心）无正文 | **P1** | 每源保存最小 HTML/XML/JSON 样本并单测解析；为机器之心等配置选择器或 Playwright；结构变化告警 | FR-COL-02、NFR-REL-01、NFR-TEST-01 |
-| TD-18 | CI 实跑与真实模型 E2E 纳入流水线 | 工作流已就绪但未在托管平台运行；真实模型冒烟为手工 | 合并前缺少统一门禁 | **P1** | 在 git 远端启用 backend（ruff+pytest）/frontend/compose job；真实模型 E2E 用受控密钥按需触发，不阻塞常规 CI | DEV-08、NFR-TEST-01 |
+| TD-18 | CI 实跑与真实模型 E2E 纳入流水线 | 工作流已就绪（`.github/workflows/ci.yml`：backend lint+单元测试、backend-db 集成测试（pgvector 服务）、frontend typecheck+build、compose-config），远端仓库已配置（origin `userdodo3708/AI_news`），但尚未推送触发首次运行；真实模型冒烟为手工 | 合并前缺少统一门禁 | **P1** | 推送 main 后在 GitHub Actions 观察 4 个 job 首次实跑并修复；真实模型 E2E 用受控密钥按需触发（`workflow_dispatch`），不阻塞常规 CI | DEV-08、NFR-TEST-01 |
 
 ## 2. 已知缺陷与遗留问题
 
@@ -51,7 +51,7 @@
 | TD-D08 | 本地 LLM 请求未绕系统代理 | 仅 Embedding 客户端对 localhost/host.docker.internal 关闭 `trust_env`；本机代理开启时，本地 Ollama LLM 仍可能 502 | P2 | 将 `app/core/http.py` 的本地地址判断复用到 `LLMClient`（按 URL 选择 client）；文档标注代理注意事项 |
 | TD-D09 | 中文关键词检索依赖应用层 jieba + `simple` 配置 | 已改为 tsquery OR + 停用词过滤，提升问句召回；仍无词干/同义词 | P2 | 评估 jieba 自定义词典与同义词；中文样本评测；必要时考虑 `zhparser`/`pg_jieba` |
 | TD-D17 | 问答 SSE 为整段 delta | `/qa?stream=true` 先完成生成再一次性推送 answer，不是逐 token 流式 | P2 | LLM 客户端增加流式接口，按 token 转发 SSE；前端逐字渲染 |
-| TD-D16 | 复合任务的 trend/knowledge 节点失败 | report/reviewer 已实现；复合计划涉及趋势或 knowledge 时仍因占位 Agent 失败 | P2（随 TD-01/TD-11） | 实现 Knowledge/Trend 后替换 `PendingAgent`；计划阶段对未实现节点返回可读错误 |
+| TD-D16 | 复合任务的 trend/knowledge 节点失败 | **✅ 已关闭（2026-12-16）**：默认注册表已注册全部 7 个 Agent（orchestrator/collector/analyst/knowledge/trend/report/reviewer），composite 链路 collect→analyze→knowledge→(trend)→report→reviewer 由真实 Agent 执行；`PendingAgent` 仅保留于 `registry.py` 供测试模拟失败（`test_unimplemented_agent_fails_run_with_clear_error`） | ✅ 关闭 | 验收：`test_orchestrator.py`（二期 composite 链路）、`test_collector_db.py`（composite 端到端） | FR-RUN-01/02 |
 | TD-D10 | 长文只分析/索引前 12000 字 | 超长文章尾部事实与检索内容缺失 | P2 | 分块阶段可超过分析上限：摘要用截断正文，向量化覆盖全文（需评估成本）；或分段摘要 |
 | TD-D11 | 快照保留 180 天仅配置 | 无清理任务，MinIO 可能持续增长 | P2 | 增加 Celery maintenance 任务按 `s3_snapshot_retention_days` 清理，并记录审计 |
 | TD-D12 | 本地 PostgreSQL trust 认证 | 仅适用于本机；端口已绑定 127.0.0.1，但上线前必须改密码 | P1（上线前） | 生产启用 `scram-sha-256` + 密码/密钥管理；更新 `DATABASE_URL` |
@@ -72,17 +72,17 @@
 |---|---|---|---|---|
 | 信源改版 / RSS 失效 | 采集中断、漏资讯 | 高 | robots/限速/失败停用；健康检查脚本；通用适配器 | 缺每源验收样本与结构变化告警（TD-17） |
 | 抓取合规（robots/版权/限速） | 法律与封禁 | 中 | robots 强制校验、UA、默认不存全文、付费墙不接入 | 需在上线前做合规复核；快照清理（TD-D11） |
-| LLM 幻觉 | 摘要/知识/报告不忠实 | 中 | 要点证据逐字校验；低分不深度分析；Reviewer 规则通道已实现（引用/证据/去重，2026-12-15） | LLM 语义事实核查未实现（TD-05）；趋势/知识证据链未覆盖（Knowledge/Trend 未实现，TD-01/TD-11） |
-| 成本超预算 | 运营成本失控 | 中 | 小模型粗筛、模型路由、token/步数预算、`agent_runs` 计量；Langfuse Trace/Token 已接入（2026-12-15） | 模型单价表未配置（cost_usd=0）、单篇预算非硬中断（TD-D04）；Knowledge/Trend 埋点待补（TD-09） |
+| LLM 幻觉 | 摘要/知识/报告不忠实 | 中 | 要点证据逐字校验；低分不深度分析；趋势结论 `[article_id]` 校验、知识条目强制 citation、报告引用编号校验；Reviewer 规则通道 + LLM 逐句 `fact_check`（失败降级不阻断） | 评估集无人工金标（TD-10）；事件归并/冲突判定覆盖有限（TD-D21、TD-D23） |
+| 成本超预算 | 运营成本失控 | 中 | 小模型粗筛、模型路由、token/步数预算、`agent_runs` 计量；Langfuse Trace/Token 已接入并补齐知识/趋势埋点（T-12~T-14、T-17） | 模型单价表未配置（cost_usd=0）、generation `modelId` 未持久化（TD-09）；单篇预算非硬中断（TD-D04）；T-16 指标/信号 span 待补 |
 | 中文检索效果 | 关键词召回低 | 高 | jieba 写入 `tsv`；tsquery OR + 停用词；RRF 融合与检索评估 v1 已上线 | 同义词/词干与中文评测样本不足（TD-D09） |
 | 更换 Embedding 模型 | 停机/数据不一致 | 低 | 1024 维统一、`embedding_model` 字段、`reindex_embeddings.py` 重建脚本（2026-12-16）、本地 ONNX 不依赖外部服务 | 换维度仍需迁移 `vector(1024)` 字段并重建 HNSW 索引（脚本未自动改表结构） |
-| 外部 API 限速/不可用 | 信号缺失 | 中 | GitHub Token、退避重试 | 趋势信号采集未实现（TD-11） |
-| 事件聚类阈值不准 | 趋势失真 | 中 | 阈值配置化、保留人工合并设计 | 未实现，需真实样本校准（TD-01） |
+| 外部 API 限速/不可用 | 信号缺失 | 中 | GitHub Token、退避重试；Trend Agent 外部信号采集与指标/信号已上线（TD-11 已关闭） | 外部信号来源仅 GitHub/HN（TD-D22） |
+| 事件聚类阈值不准 | 趋势失真 | 中 | Knowledge Agent 事件聚类/归并已上线（余弦 0.85 + 标题/实体重叠，T1 优先 canonical）；阈值配置化 | 初始阈值未用真实转载样本校准（TD-D21）；无人工合并/拆分入口 |
 | 政策/更多信源合规不确定 | 三期范围波动 | 中 | 分批健康检查 + 合规评审后再接入；3 个政策源已接入并 3/3 ok（2026-12-16） | 解析质量待样本校准（TD-D25）；更多信源仍按批推进（TD-14 余项） |
-| 订阅推送打扰 / 重复通知 | 用户信任下降 | 中 | frequency 闸门（realtime/24h/7d）+ `(subscription_id, article_id)` 去重 + min_score 过滤 | 无用户级静音时段与退订统计；邮件失败仅记 failed（TD-12 余项） |
+| 订阅推送打扰 / 重复通知 | 用户信任下降 | 中 | frequency 闸门（realtime/24h/7d）+ `(subscription_id, article_id)` 去重 + min_score 过滤（TD-12 已关闭） | 无用户级静音时段与退订统计；邮件失败仅记 failed（TD-12 余项）；订阅命中未触发定向知识更新（TD-D24） |
 | 小团队排期风险 | 延期 | 中 | 分期交付、非核心后移 | 以 `PROGRESS.md` 与 RMT 跟踪，避免跨期堆积 |
 | 本机代理 / 网络环境 | 本地模型调用 502 | 中 | Embedding 本地地址绕代理；冒烟脚本 | 本地 LLM 未覆盖（TD-D08） |
-| CI 未实跑 | 合并质量无统一门禁 | 中 | 本地等价命令通过 | 启用托管 CI（TD-18） |
+| CI 未实跑 | 合并质量无统一门禁 | 中 | 本地等价命令通过；工作流含单元/DB 集成/前端/compose 4 个 job | 推送后观察首次 GitHub Actions 运行（TD-18） |
 
 ## 4. 后续补全计划（按优先级）
 
@@ -96,9 +96,8 @@
 1. 认证与 RBAC（TD-08）、Langfuse `cost_usd`/`modelId` 余项（TD-09）。
 2. 评估集人工金标与规模扩充、`--compare` 接入 CI 门禁（TD-10）、每信源验收样本与 Playwright（TD-17）。
 3. BERTopic 候选话题与事件归并阈值校准（TD-D21）、实体向量/LLM 合并（TD-D03）、L4 多 chunk 判重（TD-D01）。
-4. token 级 SSE（TD-D17）。
-5. CI 实跑与真实模型按需回归（TD-18）。
-6. 生产数据库认证与快照清理（TD-D12、TD-D11）。
+4. CI 实跑与真实模型按需回归（TD-18）。
+5. 生产数据库认证（TD-D12）。
 
 ### P2/P3：二期收尾与三期
 
@@ -106,7 +105,7 @@
 2. 专题报告与 LLM 编辑视角（TD-04）。
 3. 订阅侧「重大变化 → 知识更新」定向触发（TD-D24）、通知 payload 持久化评估。
 4. 政策源解析质量与编码校准（TD-D25）、更多信源按批接入（TD-14 余项）、MCP 工具鉴权与限流（TD-15 余项）。
-5. 检索分词优化、长文索引、代理与恢复机制细化（TD-D08/09/10、TD-D06）。
+5. 检索分词优化、长文索引、代理与恢复机制细化、token 级 SSE 与快照清理（TD-D08/09/10、TD-D06、TD-D17、TD-D11）。
 
 > 三期已完成项（TD-12~15 主体）已关闭，余项见上；阶段 3 结算见 `IMPLEMENTATION-PLAN.md` §1.8。
 
