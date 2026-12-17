@@ -3,7 +3,7 @@
 > 自动抓取 AI 领域最新资讯（论文、模型发布、开源项目、融资、政策、技术博客），经去重、分类、摘要、实体抽取后沉淀为可检索知识库，并持续产出趋势分析、日报与周报。
 > 最终目标：对 Agent 说「帮我抓取过去 7 天 AI Agent 方向的重要资讯，整理入库，分析本周趋势，并生成周报」，Agent 自动完成全流程。
 
-**当前状态（2026-12-17）**：阶段 0~3 功能范围已落地；P1 上线前收口完成认证/RBAC、成本单价表与 `cost_usd`、默认账号弱密码治理、评估回归 CI 门禁、生产 PostgreSQL 密码认证与 secrets 校验。测试 269 passed（255 单元 + 14 DB）、ruff 与前端构建通过；启用信源 18 个（15 一期 + 3 政策）；CI 5 个 job 已配置（含 eval `--compare` 门禁与可选真实模型冒烟，待推送后首跑）。需求完成度 95 行（✅ 74 / 🟡 20 / ⬜ 1）见 [需求追踪矩阵](docs/REQUIREMENT_TRACEABILITY_MATRIX.md)，详细进度见 [docs/PROGRESS.md](docs/PROGRESS.md)。
+**当前状态（2026-12-17）**：阶段 0~3 功能范围已落地；P1 上线前收口完成认证/RBAC、成本单价表与 `cost_usd`（`pricing_v2`，DeepSeek 峰值价上限估算）、默认账号弱密码治理、评估回归 CI 门禁、生产 PostgreSQL 密码认证与 secrets 校验。测试 269 passed（255 单元 + 14 DB）、ruff 与前端构建通过；启用信源 18 个（15 一期 + 3 政策）；CI 5 个 job 已在 GitHub Actions 实跑通过（run `50058138820`，可选真实模型冒烟待配置 Secrets）。需求完成度 95 行（✅ 75 / 🟡 19 / ⬜ 1）见 [需求追踪矩阵](docs/REQUIREMENT_TRACEABILITY_MATRIX.md)，详细进度见 [docs/PROGRESS.md](docs/PROGRESS.md)。
 
 ## 目录
 
@@ -327,7 +327,7 @@ python scripts/seed_users.py --random
 | 配置组 | 关键变量 | 说明 |
 |---|---|---|
 | 模型路由 | `LLM_SMALL_*` / `LLM_MEDIUM_*` / `LLM_STRONG_*` | 供应商（openai/deepseek/anthropic/ollama）、模型名、Key、Base URL；三档可只配部分 |
-| 成本单价 | `LLM_SMALL/MEDIUM/STRONG_INPUT_PRICE_PER_1K`、`..._OUTPUT_PRICE_PER_1K`、`PRICING_VERSION` | 每 1K token 的 USD 单价；0 表示未配置（`cost_usd` 记 0），`/api/v1/meta/pricing` 可查当前表 |
+| 成本单价 | `LLM_SMALL/MEDIUM/STRONG_INPUT_PRICE_PER_1K`、`..._OUTPUT_PRICE_PER_1K`、`PRICING_VERSION` | USD / 1K tokens；当前按 DeepSeek `deepseek-flash` 峰值+缓存未命中价配置（输入 0.0003、输出 0.0012，`pricing_v2`），`/api/v1/meta/pricing` 可查；0 表示未配置 |
 | Embedding | `EMBEDDING_PROVIDER` / `EMBEDDING_MODEL` / `EMBEDDING_DIM=1024` / `EMBEDDING_MODEL_PATH` | 默认 `local_onnx` 加载 `D:/models/bge-m3`；也支持 `tei`、`openai_compatible`、`ollama` |
 | 分析流水线 | `ANALYST_*` / `CHUNK_*` / `L4_DUPLICATE_THRESHOLD` | 批量上限 20、粗筛 1500 字/质量下限 30、分析正文上限 12000、分块 800/重叠 100、L4 阈值 0.95 |
 | 版本化参数 | `SCORING_VERSION` / `HEAT_FORMULA_VERSION` / `DETECTOR_VERSION` | 评分权重与阈值、热度系数、信号检测规则版本，随结果落库 |
@@ -602,9 +602,9 @@ python scripts/security_check.py --database-url "postgresql+psycopg://airadar@lo
 
 | 状态 | 内容 |
 |---|---|
-| ✅ 已完成 | 阶段 0 工程地基；一期采集/分析/检索问答/日报/Reviewer/业务 API/前端/认证与 RBAC；二期知识沉淀/趋势/周报深化/评估扩展/单条解读与重点推荐；三期订阅通知/图谱/政策信源/MCP/部署手册；模型单价表与 `cost_usd`、默认账号弱密码治理、评估回归 CI 门禁、生产 PostgreSQL 密码认证与 secrets 校验、「我的通知/订阅」按用户隔离 |
-| 🟡 进行中 | 托管 CI 首跑观察（TD-18，工作流与门禁已就绪）；三期余项：订阅命中触发定向知识复核（TD-D24）、政策源解析质量与编码校准（TD-D25）、更多信源按批接入（TD-14 余项）；性能统计缺持续调度样本与压测（NFR-PERF-01 余项） |
-| ⬜ 待开发（上线前 P1） | 评估人工金标与规模扩充（TD-10 余项）；每信源验收样本与 Playwright（TD-17）；快照清理任务（TD-D11）；真实生产环境按 §7.8 演练部署 |
+| ✅ 已完成 | 阶段 0 工程地基；一期采集/分析/检索问答/日报/Reviewer/业务 API/前端/认证与 RBAC；二期知识沉淀/趋势/周报深化/评估扩展/单条解读与重点推荐；三期订阅通知/图谱/政策信源/MCP/部署手册；模型单价表与 `cost_usd`、默认账号弱密码治理、评估回归 CI 门禁与托管实跑、生产 PostgreSQL 密码认证与 secrets 校验、「我的通知/订阅」按用户隔离 |
+| 🟡 进行中 | 三期余项：订阅命中触发定向知识复核（TD-D24）、政策源解析质量与编码校准（TD-D25）、更多信源按批接入（TD-14 余项）；性能统计缺持续调度样本与压测（NFR-PERF-01 余项） |
+| ⬜ 待开发（上线前 P1） | 评估人工金标与规模扩充（TD-10 余项）；每信源验收样本与 Playwright（TD-17）；快照清理任务（TD-D11）；真实模型冒烟需在仓库配置 `LLM_*` Secrets 后手动触发 |
 | ⬜ 待开发（二期余项/P2） | BERTopic 候选话题与事件阈值校准（TD-D21）；外部信号扩展到 HF/Reddit（TD-D22）；知识冲突召回增强（TD-D23）；专题报告与 LLM 编辑视角（TD-04） |
 
 ### 12.2 已知限制
@@ -613,9 +613,9 @@ python scripts/security_check.py --database-url "postgresql+psycopg://airadar@lo
 - **信源**：HTML 采集为通用启发式（GitHub Trending 会混入非仓库链接、机器之心为 JS 壳页）；HTML 源作者/发布时间常缺失；政策源标题粒度、编码与分页未逐源校准。2026-12-17 复核政策源 3/3 ok，但本机网络/代理偶发 TLS 连接失败，重跑可恢复。
 - **去重与事件**：L4 仅比较首 chunk 最近邻（阈值 0.95）；事件归并阈值 0.85/标题 0.3 为初始值，未用真实转载样本校准。
 - **知识冲突**：仅在「同实体 + 同主题 + 同标题」命中时判定，表述差异大的冲突可能漏判。
-- **成本与观测**：`cost_usd` 已按 `LLM_*_PRICE_PER_1K` 单价表计算（未配置单价时为 0）；单篇 token 预算非硬中断；性能统计已可计算 P50/P95/P99，但当前样本（9 篇）不足 100 条门槛，仅作参考。
+- **成本与观测**：`cost_usd` 已按 `LLM_*_PRICE_PER_1K` 单价表计算；当前单价取自 DeepSeek `deepseek-flash` 官网（`pricing_v2`，峰值+缓存未命中），因此是**上限估算**（未区分缓存命中与峰谷）；单篇 token 预算非硬中断；性能统计已可计算 P50/P95/P99，但当前样本（9 篇）不足 100 条门槛，仅作参考。
 - **问答流式**：`/qa?stream=true` 为整段 delta，非 token 级流式。
-- **运维/安全**：前端 Docker 镜像未实测构建；CI 尚未在托管平台完成首跑；本地 PostgreSQL 仍为 trust（生产用 `docker-compose.prod.yml` 切 scram-sha-256）；开发库默认账号 `admin` / `user001` 密码为 `123456`（生产不会生成弱密码，可用 `scripts/seed_users.py --random` 初始化）；读接口当前公开，写接口/审核/发布/订阅通知接口需 Bearer JWT。
+- **运维/安全**：前端 Docker 镜像未实测构建；CI 已托管实跑通过（真实模型冒烟需配置 Secrets）；本地 PostgreSQL 仍为 trust（生产用 `docker-compose.prod.yml` 切 scram-sha-256）；开发库默认账号 `admin` / `user001` 密码为 `123456`（生产不会生成弱密码，可用 `scripts/seed_users.py --random` 初始化）；读接口当前公开，写接口/审核/发布/订阅通知接口需 Bearer JWT。
 - **Embedding**：更换模型/路径后必须执行 `scripts/reindex_embeddings.py`，否则新旧向量空间不一致会导致召回下降。
 
 完整清单与优先级见 [docs/TECHNICAL-DEBT.md](docs/TECHNICAL-DEBT.md)。

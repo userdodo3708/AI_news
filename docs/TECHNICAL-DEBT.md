@@ -26,7 +26,7 @@
 | TD-06 | 资讯/文章/信源/报告/审核 API | **✅ 二期补齐知识/实体/主题/图谱/趋势 API（2026-12-16）** | 评估用例管理 API 未实现 | **P2** | 按 §7.6 补评估用例/触发 API | FR-API-02~07 |
 | TD-07 | 前端业务页面 | **✅ 已关闭（2026-12-16）**：二期 `/trends`、`/knowledge`，三期 `/graph`、`/entities/[id]`、`/subscriptions`、`/notifications` 均已上线，FR-FE-01~10 全部 ✅ | 运行追踪页 SSE 实时流未接入（FR-FE-09 备注） | ✅ 关闭 | 验收：`npm run typecheck` + `next build`（14 条路由）通过 | FR-FE-01~10 |
 | TD-08 | 认证与 RBAC（JWT、`/auth/*`、`/me`） | **✅ 已关闭（2026-12-17）**：`app/core/security.py`（Argon2id 哈希、JWT access/refresh、`get_current_user`、`require_admin/editor/viewer`）、`app/api/v1/auth.py`（`POST /auth/login` 邮箱或裸账户名、`POST /auth/refresh`、`GET /me`）、`app/services/users.py` + `scripts/create_user.py` / `scripts/seed_users.py`（默认账号 admin / 123456、user001 / 123456）、`schema.sql` §12 与 Alembic `0002_seed_default_users` 幂等种子；写接口/审核/发布/订阅通知接口按 §9 角色矩阵保护（401/403），订阅/通知按用户隔离（admin 可管理全部）；前端 `/login`、Bearer 自动附加与 refresh 轮换；`tests/unit/test_auth.py` 51 例 | — | ✅ 关闭 | 验收：`test_auth.py`（哈希/JWT/登录/刷新/me/停用/角色依赖/受保护接口 401/403 矩阵/用户 upsert）51 passed，全量 **248 passed**（234 单元 + 14 DB 集成）、ruff、前端 typecheck+build（16 路由）通过；实库应用迁移 `0002_seed_default_users` 写入 admin/user001，重建 API 镜像并 live smoke 通过；默认账号弱密码见 TD-D26 | NFR-SEC-01、FR-API-08 |
-| TD-09 | Langfuse 轨迹埋点 T-01~T-24 | **🟡 部分完成（2026-12-17 补齐成本口径）**：必填 17 项（T-01~T-06、T-08~T-10、T-12~T-15、T-17~T-20）全部落地；建议级 T-07、T-11 已落地，T-16（趋势指标计算与信号检测）尚无独立 span；`trend.explain` generation 经真实强模型验证；**模型单价表与 `cost_usd` 已实现**：`LLM_*_INPUT/OUTPUT_PRICE_PER_1K` → `estimate_cost` → `agent_runs.cost_usd` + Langfuse `cost_details`，`/meta/pricing` 暴露 `pricing_v1`；generation 上报 `model`/`pricing_version` | T-16、T-21~T-23（建议）与 T-24（可选）按需；单价未配置时成本仍为 0 | **P1（余项）** | 补 T-16 指标/信号 span；T-21~T-24 按需；Langfuse 看板增加知识/趋势视图；按真实单价核算单篇成本 | NFR-OBS-01/03、NFR-COST-04 |
+| TD-09 | Langfuse 轨迹埋点 T-01~T-24 | **🟡 部分完成（2026-12-17 补齐成本口径）**：必填 17 项（T-01~T-06、T-08~T-10、T-12~T-15、T-17~T-20）全部落地；建议级 T-07、T-11 已落地，T-16（趋势指标计算与信号检测）尚无独立 span；`trend.explain` generation 经真实强模型验证；**模型单价表与 `cost_usd` 已实现**：`LLM_*_INPUT/OUTPUT_PRICE_PER_1K` → `estimate_cost` → `agent_runs.cost_usd` + Langfuse `cost_details`，`/meta/pricing` 暴露 `pricing_v2`；generation 上报 `model`/`pricing_version`；**单价已按 DeepSeek 官网 `deepseek-flash` 配置**（峰值+缓存未命中：输入 $0.3/1M、输出 $1.2/1M） | T-16、T-21~T-23（建议）与 T-24（可选）按需；成本为上限估算，未区分缓存命中与峰谷 | **P1（余项）** | 补 T-16 指标/信号 span；T-21~T-24 按需；Langfuse 看板增加知识/趋势视图；如需精确成本，按 usage 的 cache hit/miss 与峰谷时段分档计价 | NFR-OBS-01/03、NFR-COST-04 |
 | TD-10 | 评估集与回归（`eval_cases`/`eval_results`） | **🟡 六类任务已建 + CI 门禁（2026-12-17）**：qa/summary/classification/entity_extraction/dedup/importance_rank + `--judge`；`--compare --fail-on-regression --max-regression` 输出门禁结论并以退出码 2 阻断回退，已接入 CI `backend-db` job（无历史批次时自动跳过）；`regression_gate` 纯函数单测 3 例；实库 64 条用例、`eval_results` 146 条 | 样本量受现有文章限制；标注为产出基线（非人工金标） | **P1（余项）** | 人工复核标注转金标；扩充样本到 §12.1 起步规模；真实批次对比接入受控流水线 | NFR-QUAL-01/03、NFR-TEST-01 |
 | TD-11 | Trend Agent 与外部信号（GitHub stars/forks、HN、指标与信号） | **✅ 已关闭（2026-12-16）**：`app/agents/trend.py` + `app/services/trends.py` + `app/collectors/external.py`：GitHub/HN 采集、`heat_v1` 每日指标 upsert（回溯 14 天）、emerging/surging/declining/co_occurrence、强模型证据化解读、Beat 调度 | 外部信号源仅 GitHub/HN（TD-D22）；BERTopic 未实现（TD-D21） | ✅ 关闭 | 验收：`test_phase2_db.py`（指标>0、emerging 有 evidence、外部信号 4 类）；真实库 43/47 指标行 | FR-TRD-01~04 |
 | TD-12 | 订阅与通知（站内/邮件/Webhook） | **✅ 已关闭（2026-12-16）**：`app/services/subscriptions.py`（四类目标匹配 + 关键词 AND + min_score 过滤、frequency 闸门、`(subscription_id, article_id)` 去重、SMTP 邮件、Webhook HMAC `X-AI-Radar-Signature` + 失败重试上限）、`app/workers/tasks/subscriptions.py`、`/api/v1/subscriptions`、`/api/v1/notifications`、`/subscriptions` 与 `/notifications` 前端页；Beat 增加 `match-subscriptions`(600s)/`deliver-notifications`(120s) | 「重大变化自动更新知识条目」未接通知通道（TD-D24） | ✅ 关闭 | 验收：`test_subscriptions_utils.py`、`test_phase3_db.py`（匹配/去重/签名头/失败重试/达上限跳过）；真实库匹配与投递接口 200 | FR-SUB-01~03 |
@@ -35,7 +35,7 @@
 | TD-15 | MCP Server 封装内部工具 | **✅ 已关闭（2026-12-16）**：`app/mcp/server.py` 只读工具 `search_articles`/`get_article`/`search_knowledge`/`get_trend_overview`/`list_sources`（mcp 2.x `MCPServer`）；`scripts/run_mcp_server.py` 支持 stdio/sse/streamable-http + `--selftest`；接入说明写入 `docs/DEPLOYMENT.md` | 统一鉴权与限流未实现（内网 stdio 使用） | ✅ 关闭 | 验收：`test_mcp_server.py`（5 工具注册）；`--selftest` 5/5 OK（向量检索命中 article 28、趋势日期 2026-12-15、信源 18） | 技术栈 MCP |
 | TD-16 | Embedding 重建索引脚本 `reindex_embeddings.py` | **✅ 已关闭（2026-12-16）**：`backend/scripts/reindex_embeddings.py` 支持按 `embedding_model` 增量重算、`--all` 全量、`--limit`/`--batch-size`/`--dry-run`/`--database-url`；已用本地 ONNX `bge-m3` 全量重算 32 chunks（12.7s，2.52 chunk/s） | — | ✅ 关闭 | 已验收：换模型/路径后执行 `reindex_embeddings.py`（默认只补 `embedding IS NULL` 或 `embedding_model` 不一致的行），随后检索与评估回归通过（Recall@5 100%） | NFR-MODEL-01 |
 | TD-17 | 每信源验收样本与 Playwright 适配器 | 无 `tests/fixtures/sources/`；HTML 为通用启发式 | 源改版时回归不足；JS 壳页（机器之心）无正文 | **P1** | 每源保存最小 HTML/XML/JSON 样本并单测解析；为机器之心等配置选择器或 Playwright；结构变化告警 | FR-COL-02、NFR-REL-01、NFR-TEST-01 |
-| TD-18 | CI 实跑与真实模型 E2E 纳入流水线 | **🟡 门禁已就绪（2026-12-17）**：`.github/workflows/ci.yml` 5 个 job——backend（ruff + 单元）、backend-db（pgvector 集成 + `eval_regression --compare --fail-on-regression`）、frontend、compose-config、可选 `llm-smoke`（workflow_dispatch + Secrets）；远端 `userdodo3708/AI_news`；本地等价命令全部通过（255 单元 + 14 DB） | 首次托管平台实跑结果待推送后确认；真实模型 E2E 需仓库 Secrets | **P1** | 推送后观察 5 个 job 首跑并修复；在仓库配置 `LLM_*` Secrets 后手动触发 `run_llm_smoke` | DEV-08、NFR-TEST-01 |
+| TD-18 | CI 实跑与真实模型 E2E 纳入流水线 | **✅ 已关闭（2026-12-17）**：推送 `41c3561` 到 `main` 后 GitHub Actions 首次完整实跑通过——Backend lint & unit（255）、Backend DB integration（pgvector + eval `--compare` 门禁）、Frontend typecheck & build、Docker Compose config 4 个 job 全部 success，`Optional real-LLM smoke` 按预期 skipped（未配置 Secrets/未勾选）；run id `50058138820` | 真实模型 E2E 仍需在仓库配置 `LLM_*` Secrets 后手动触发 | ✅ 关闭 | 验收：`https://github.com/userdodo3708/AI_news/actions/runs/50058138820`；本地等价命令 269 passed、ruff、前端构建通过 | DEV-08、NFR-TEST-01 |
 
 ## 2. 已知缺陷与遗留问题
 
@@ -83,7 +83,7 @@
 | 订阅推送打扰 / 重复通知 | 用户信任下降 | 中 | frequency 闸门（realtime/24h/7d）+ `(subscription_id, article_id)` 去重 + min_score 过滤（TD-12 已关闭） | 无用户级静音时段与退订统计；邮件失败仅记 failed（TD-12 余项）；订阅命中未触发定向知识更新（TD-D24） |
 | 小团队排期风险 | 延期 | 中 | 分期交付、非核心后移 | 以 `PROGRESS.md` 与 RMT 跟踪，避免跨期堆积 |
 | 本机代理 / 网络环境 | 本地模型调用 502 | 中 | Embedding 本地地址绕代理；冒烟脚本 | 本地 LLM 未覆盖（TD-D08） |
-| CI 未实跑 | 合并质量无统一门禁 | 中 | 本地等价命令通过；工作流含单元/DB 集成（含 eval 门禁）/前端/compose/可选 LLM 冒烟 5 个 job | 推送后观察首次 GitHub Actions 运行（TD-18） |
+| CI 未实跑 | 合并质量无统一门禁 | 中 | 2026-12-17 已在 GitHub Actions 完整实跑通过（4 job success + 可选 LLM 冒烟 skipped，run 50058138820） | 真实模型 E2E 仍需配置 Secrets 后手动触发（TD-18 余项） |
 
 ## 4. 后续补全计划（按优先级）
 
@@ -97,7 +97,7 @@
 1. Langfuse 余项：T-16 指标/信号 span 与 T-21~T-24 按需（TD-09；`cost_usd` 已随单价表落地）。（认证与 RBAC 已于 2026-12-17 关闭 TD-08；默认账号弱密码已关闭 TD-D26）
 2. 评估集人工金标与规模扩充（TD-10；`--compare` CI 门禁已接入）、每信源验收样本与 Playwright（TD-17）。
 3. BERTopic 候选话题与事件归并阈值校准（TD-D21）、实体向量/LLM 合并（TD-D03）、L4 多 chunk 判重（TD-D01）。
-4. 托管平台 CI 首跑观察与真实模型按需回归（TD-18；工作流与门禁已就绪）。
+4. ~~托管平台 CI 首跑观察与真实模型按需回归（TD-18）~~ → 已于 2026-12-17 关闭（4 job 实跑 success；真实模型冒烟需配置 Secrets）。
 5. ~~生产数据库认证（TD-D12）~~ → 已于 2026-12-17 关闭（生产 compose 覆盖 + 启动安全校验）。
 
 ### P2/P3：二期收尾与三期

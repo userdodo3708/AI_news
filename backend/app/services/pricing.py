@@ -1,13 +1,18 @@
-"""模型单价表与 token 成本估算（TD-09 / NFR-COST-03）。
+"""模型单价表与 token 成本估算（TD-09 / NFR-COST-04）。
 
 单价以 `USD / 1K tokens` 配置在环境变量中，按模型档位（small/medium/strong）区分输入与输出：
 
-    LLM_SMALL_INPUT_PRICE_PER_1K=0.00014
-    LLM_SMALL_OUTPUT_PRICE_PER_1K=0.00028
+    LLM_SMALL_INPUT_PRICE_PER_1K=0.0003
+    LLM_SMALL_OUTPUT_PRICE_PER_1K=0.0012
+
+参考 DeepSeek API 文档（deepseek-flash，2026-12 核对）：输入（缓存未命中）峰值
+$0.3/1M、非峰值 $0.15/1M；输出峰值 $1.2/1M、非峰值 $0.6/1M；缓存命中峰值
+$0.006/1M。当前实现不区分缓存命中与峰谷，默认按“峰值 + 缓存未命中”保守计价，
+估算值是实际费用的上限。
 
 - 单价为 0 表示未配置：成本记为 0（不回退到任何内置价格，避免误导）。
 - 计算结果写入 `agent_runs.cost_usd`，并通过 Langfuse generation 的 `cost_details` 上报。
-- 版本号 `pricing_v1` 随配置一起暴露在 `/api/v1/meta/pricing`，便于对比换价前后的成本。
+- 版本号 `PRICING_VERSION` 随配置一起暴露在 `/api/v1/meta/pricing`，换价时递增便于对比成本。
 """
 
 from __future__ import annotations

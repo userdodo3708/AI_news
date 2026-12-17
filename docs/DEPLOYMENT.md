@@ -38,7 +38,7 @@ docs/DEPLOYMENT.md            # 本文件
 | 采集 | `GITHUB_TOKEN`、`USER_AGENT`、`HTTP_PROXY/HTTPS_PROXY` | 本机代理环境下 localhost/host.docker.internal 自动绕过 |
 | 订阅通知 | `WEBHOOK_URL`、`WEBHOOK_SIGNING_SECRET`、`SMTP_HOST/PORT/USER/PASSWORD/FROM` | 未配置时对应通道投递会标记 failed 并记录原因，不影响站内通知 |
 | 可观测性 | `LANGFUSE_HOST/PUBLIC_KEY/SECRET_KEY` | 未配置时自动 no-op |
-| 成本单价 | `LLM_SMALL/MEDIUM/STRONG_INPUT_PRICE_PER_1K`、`..._OUTPUT_PRICE_PER_1K`、`PRICING_VERSION` | USD / 1K tokens；0 表示未配置（`cost_usd=0`），可查 `/api/v1/meta/pricing` |
+| 成本单价 | `LLM_SMALL/MEDIUM/STRONG_INPUT_PRICE_PER_1K`、`..._OUTPUT_PRICE_PER_1K`、`PRICING_VERSION` | USD / 1K tokens；默认按 DeepSeek `deepseek-flash` 官网峰值+缓存未命中价（0.0003 / 0.0012，`pricing_v2`）；0 表示未配置（`cost_usd=0`），可查 `/api/v1/meta/pricing` |
 | 追踪 | `LANGFUSE_TRACING_ENABLED`、`AGENT_TOKEN_BUDGET` 等 | 单次任务 token 预算与最大步数在 `agent_runs` 记录 |
 | 认证 | `JWT_SECRET`、`JWT_ACCESS_TTL_MINUTES`（30）、`JWT_REFRESH_TTL_DAYS`（7）、`AUTH_EMAIL_DOMAIN`、`BOOTSTRAP_ADMIN_PASSWORD`、`BOOTSTRAP_USER_PASSWORD`、`PASSWORD_MIN_LENGTH` | 邮箱密码 + JWT（Bearer），不开放注册；角色 admin/editor/viewer；生产环境拒绝弱密码，账号用 `python scripts/seed_users.py --random` 初始化（随机密码仅打印一次） |
 | 生产 DB | `POSTGRES_PASSWORD`、`POSTGRES_HOST_AUTH_METHOD=scram-sha-256` | 用 `deploy/docker-compose.prod.yml` 覆盖；`DATABASE_URL` 必须包含同一密码 |

@@ -97,7 +97,7 @@ class Settings(BaseSettings):
     password_min_length: int = 10
 
     # ---- 成本核算（TD-09：单价表，USD / 1K tokens；0 表示未配置，cost_usd 记为 0）----
-    pricing_version: str = "pricing_v1"
+    pricing_version: str = "pricing_v2"
     llm_small_input_price_per_1k: float = 0.0
     llm_small_output_price_per_1k: float = 0.0
     llm_medium_input_price_per_1k: float = 0.0
