@@ -1,6 +1,6 @@
 # AI Radar 开发进度（PROGRESS）
 
-> 最后更新：2026-12-16
+> 最后更新：2026-12-17
 > 说明：本文记录「已完成 / 进行中 / 下一步」与可核对的实测证据；需求级状态与代码映射以 `REQUIREMENT_TRACEABILITY_MATRIX.md` 为准，排期与审核清单见 `IMPLEMENTATION-PLAN.md`，遗留问题见 `TECHNICAL-DEBT.md`。
 > 维护方式：每完成一个开发任务追加/更新对应条目，并在文末「更新记录」加一行；不在此重复设计细节。
 
@@ -10,10 +10,10 @@
 |---|---|---|
 | 阶段 0：前置确认与工程地基 | ✅ 已完成（CI 实跑、前端容器构建 2 项受环境限制） | Q1~Q20 评审完成；27 张业务表 + Alembic 基线；15 个信源启用；Docker 后端服务运行；Next.js 脚手架构建通过；LLM/Embedding 冒烟 4/4 |
 | 阶段 1：一期 MVP | 🟡 基本完成（认证待补；Langfuse 已接入，Knowledge/Trend 埋点待二期） | Runtime、Orchestrator、LangGraph、Collector、Analyst、**混合检索与引用问答、日报/周报、Reviewer、业务 API、前端核心页面、评估集 v1** 已完成；Knowledge/Trend 属二期；Langfuse 埋点与认证未接入 |
-| 阶段 2：二期 | 🟡 基本完成（BERTopic 话题发现、订阅推送属三期） | **Knowledge Agent（事件聚类/主题/实体归一/知识四状态/待证实）、Trend Agent（外部信号/每日指标/四类信号/证据化解读）、周报趋势章节、Reviewer LLM 事实核查、知识库与趋势 API/前端、评估集 importance_rank 与批次对比** 已完成；BERTopic 候选话题发现与阈值样本校准未做 |
+| 阶段 2：二期 | 🟡 基本完成（BERTopic 话题发现、订阅推送属三期） | **Knowledge Agent（事件聚类/主题/实体归一/知识四状态/待证实）、Trend Agent（外部信号/每日指标/四类信号/证据化解读）、周报趋势章节、Reviewer LLM 事实核查、单条资讯解读与重点推荐、知识库与趋势 API/前端、评估集 importance_rank 与批次对比** 已完成；BERTopic 候选话题发现与阈值样本校准未做 |
 | 阶段 3：三期 | 🟡 基本完成（认证与 CI 实跑属上线前 P1） | **订阅 CRUD/匹配/频率闸门与站内/邮件/Webhook 通知（HMAC + 重试）、通知中心与订阅管理页、实体/主题图谱页与实体详情、3 个政策信源接入、MCP Server 5 个只读工具、部署与运维手册** 已完成；「重大变化→知识条目」定向触发与政策源解析校准列入余项 |
 
-需求追踪矩阵当前计数（95 行）：**✅ 70 / 🟡 22 / ⬜ 3 / ⏸ 0**（2026-12-16 v3.2 文档同步后：NFR-TRACE-01/02、NFR-COMP-02、NFR-QUAL-02 过期备注修正并升级为 ✅）。
+需求追踪矩阵当前计数（95 行）：**✅ 71 / 🟡 23 / ⬜ 1 / ⏸ 0**（2026-12-16 v3.4：FR-RPT-01 单条资讯解读与重点推荐落地并 ⬜ → ✅；此前 v3.3 NFR-PERF-01 ⬜ → 🟡）。
 
 ## 2. 里程碑完成情况
 
@@ -41,6 +41,7 @@
 | **Knowledge Agent：事件聚类/主题/实体归一/知识四状态** | ✅ | 2026-12-16 | `app/agents/knowledge.py` + `app/prompts/knowledge.py`：余弦 0.85 + 标题/实体重叠归并、T1 优先 canonical、待证实判定、tag→topic、知识条目 + 强制 citation、superseded/disputed/outdated、实体归一化合并；`test_knowledge_utils.py`、`test_phase2_db.py` |
 | **Trend Agent：外部信号/每日指标/四类信号/证据化解读** | ✅（BERTopic 待补） | 2026-12-16 | `app/agents/trend.py`、`app/services/trends.py`、`app/collectors/external.py`、`app/prompts/trend.py`：GitHub stars/forks + HN 点数/评论、`heat_v1` 指标 upsert、emerging/surging/declining/co_occurrence、强模型解读（校验 [article_id] 证据）；`test_trend_utils.py`、`test_phase2_db.py` |
 | 周报趋势/知识章节 + Reviewer LLM fact_check + 发布流程 | ✅ | 2026-12-16 | `render_report` 周报追加趋势信号与知识沉淀（[article_id] 改写为报告引用号）；`review_report_facts` 逐句核查；Orchestrator 报告模板默认带 `fact_check`；发布接口沿用 |
+| **FR-RPT-01 单条资讯解读与重点推荐** | ✅ | 2026-12-16 | `app/agents/report.py`（`interpret_article`）、`app/prompts/report.py`、`app/services/interpretation.py`、`app/services/recommendations.py`；API `GET /api/v1/articles/recommended`、`GET/POST /api/v1/articles/{id}/interpretation\|interpret`；前端资讯流「重点推荐」+ 文章详情「单条解读」卡片；`test_interpretation.py` 8 例 + `test_phase1_db.py` 新集成用例；全量 197 passed（183 单元 + 14 DB） |
 | 知识库/实体/主题/图谱/趋势 API | ✅ | 2026-12-16 | `/knowledge`、`/entities`、`/entities/{id}/relations`、`/topics`、`/graph`、`/trends/overview`、`/trends/signals`、`/trends/metrics/{topics,entities}`；OpenAPI 35 路径 |
 | 前端趋势看板与知识库页 | ✅ | 2026-12-16 | `/trends`（概览 + ECharts 热度曲线 + 信号表）、`/knowledge`（筛选 + 详情抽屉 + 引用）；`tsc` + `next build` 14 条路由通过 |
 | Langfuse 观测埋点（TD-09） | 🟡 部分完成（2026-12-16 补齐 T-12~T-14/T-17） | `app/core/observability.py` 接入 langfuse SDK；`agent_runs.langfuse_trace_id` 非空；已实现 T-01~T-11、T-12~T-15、T-17~T-20；T-17 趋势解读 generation 已用真实强模型验证 `[article_id]` 引用约束；`cost_usd` 仍为 0（单价表未配置） |
@@ -107,14 +108,14 @@
 
 | 项 | 状态 | 说明 |
 |---|---|---|
-| 单元测试 | ✅ 168 passed | `cd backend; .venv\Scripts\python.exe -m pytest -q`（新增订阅工具 4 例 + MCP 1 例；不含 DB 集成时 13 个用例 skipped） |
-| DB 集成测试 | ✅ 13 passed | `RUN_DB_TESTS=1` + `DATABASE_URL=postgresql+psycopg://airadar@localhost:5432/airadar`（`test_phase3_db.py` 与二期用例同批执行，合计 181 passed） |
+| 单元测试 | ✅ 183 passed | `cd backend; .venv\Scripts\python.exe -m pytest -q`（新增单条解读/推荐 8 例；不含 DB 集成时 14 个用例 skipped） |
+| DB 集成测试 | ✅ 14 passed | `RUN_DB_TESTS=1` + `DATABASE_URL=postgresql+psycopg://airadar@localhost:5432/airadar`（`test_phase3_db.py` 与二期用例同批执行，合计 197 passed） |
 | 代码检查 | ✅ | `ruff check app scripts tests` |
 | 前端 | ✅ | `npm run typecheck` + `npm run build`（含 `/subscriptions` 22.6kB、`/notifications`、`/graph`、`/entities/[id]`） |
 | LLM/Embedding 冒烟 | ✅ 4/4 | `scripts/smoke_llm.py`；2026-12-16 LLM 三档（DeepSeek `deepseek-flash`）通过，Embedding 为本地 ONNX `bge-m3`（宿主机 `--skip-llm` `dim=1024` 冷启动约 3.9s；容器内同命令 `dim=1024` 冷启动约 18s）；不再依赖本机 Ollama |
 | Langfuse 上报 | ✅ 手工验证 | `scripts/smoke_langfuse.py`（QA run 90、日报 run 91）+ 本地 `collect_source`；通过 Langfuse `/api/public/v2/observations` 确认收到 run:88~91 与 `collector.crawl_source` 观测，`qa.answer` usage 763 tokens |
 | 真实模型 E2E | ✅ 手工 | `scripts/smoke_analyst.py`、`scripts/eval_regression.py`（六类评估集，`--judge` 真实 LLM 判定）、趋势解读真实强模型验证；尚未纳入 CI |
-| CI | 🟡 配置就绪，待推送实跑 | `.github/workflows/ci.yml` 已扩展为 4 个 job（backend lint+单元、backend-db pgvector 集成、frontend、compose-config）；远端 `origin` = `https://github.com/userdodo3708/AI_news.git`；本地等价命令全部通过（168 单元 / 181 含 DB / ruff / tsc+build / compose config），待提交推送后首次实跑 |
+| CI | 🟡 配置就绪，待推送实跑 | `.github/workflows/ci.yml` 已扩展为 4 个 job（backend lint+单元、backend-db pgvector 集成、frontend、compose-config）；远端 `origin` = `https://github.com/userdodo3708/AI_news.git`；本地等价命令全部通过（183 单元 / 197 含 DB / ruff / tsc+build / compose config），待提交推送后首次实跑 |
 
 ## 5. 下一步
 
@@ -146,3 +147,6 @@
 | 2026-12-16 | **阶段 3（三期）实现**：①订阅与通知——`app/services/subscriptions.py`（topic/entity/source/keyword 四类匹配、min_score、realtime/24h/7d 频率闸门、`(subscription_id, article_id)` 去重、SMTP 邮件、Webhook HMAC `X-AI-Radar-Signature` + `NOTIFICATION_MAX_ATTEMPTS` 重试）、`app/workers/tasks/subscriptions.py`、Beat `match-subscriptions`(600s)/`deliver-notifications`(120s)、`/api/v1/subscriptions`（CRUD + run）、`/api/v1/notifications`（列表 + 批量已读）、前端 `/subscriptions`、`/notifications`；②图谱——`/api/v1/graph`、`/entities/{id}` 详情+关系+文章、前端 `/graph`（ECharts force）与 `/entities/[id]`；③政策信源——`seed_sources.py` 新增 `POLICY_SOURCES`（EU AI Act / NIST / 网信办）与 `--include-policy`，`source_healthcheck.py --include-policy`，健康检查 3/3 ok、DB 启用源 18 个、直采各 2 条成功；④MCP——`app/mcp/server.py` 五个只读工具（mcp 2.x `MCPServer`）、`scripts/run_mcp_server.py`（stdio/sse/streamable-http + `--selftest` 5/5 OK）；⑤`docs/DEPLOYMENT.md` 部署与运维手册；测试 **181 passed（168 单元 + 13 DB）**、ruff 通过、前端 `typecheck` + `build` 通过；真实环境 API 验收：`/subscriptions`、`/notifications`、`/graph`（entity/topic）、`/entities/{id}` 均 200，新建 keyword 订阅后 `/subscriptions/run` 返回 `matched=2/created=2/sent=2`，Beat 11 项含 `match-subscriptions`/`deliver-notifications`；验收中修复 `min_score=0` 被默认 60 覆盖的问题（`validate_subscription_payload` 显式判 None）；后端镜像已重建并重启（api / worker-orchestration / worker-collect / beat），`/readyz` ok、启用信源 18/18；RTM 95：✅ 66 / 🟡 26 / ⬜ 3，期终评审见 `IMPLEMENTATION-PLAN.md` §1.8 |
 | 2026-12-16 | 文档同步核对：RTM 升级 v3.2——NFR-TRACE-01/02、NFR-COMP-02、NFR-QUAL-02 过期备注修正并 🟡 → ✅，刷新 NFR-TRACE-04/COST-03/OBS-01/OBS-03/ARC-01/QUAL-01、FR-API-08、DEV-07 备注（修正 T-16 描述：为建议级趋势指标/信号检测、尚无独立 span，必填 17 项全部落地）；实库核对 `eval_cases` 64 / `eval_results` 146；TECHNICAL-DEBT 关闭 TD-07、TD-D16，刷新 TD-09/TD-10 与 §3 风险表过期条目，统一 TD-D17/D11 优先级归属；计数 95：✅ 70 / 🟡 22 / ⬜ 3；生成 `docs/COMPLETION-REPORT.md` 并同步计数 |
 | 2026-12-16 | **CI 流水线完善**：`.github/workflows/ci.yml` 扩展为 4 个 job——`backend`（安装 `.[dev,agent,collector,storage,mcp]` + ruff + 单元 `pytest -q -m "not db"`）、`backend-db`（`pgvector/pgvector:pg16` 服务 + 用镜像内 psql 执行 `schema.sql` + `RUN_DB_TESTS=1` 全量 `pytest -q`，覆盖 181 例）、`frontend`（npm ci + typecheck + build）、`compose-config`（默认与 `--profile frontend` 校验）；新增 `workflow_dispatch` 与 `permissions: contents: read`。本地等价验证：ruff 通过、单元 168 passed/13 deselected、含 DB 181 passed、tsc + next build 通过、compose config 通过。远端 `origin` 已可达（`userdodo3708/AI_news`），待提交推送后首次实跑（DEV-08/TD-18 仍为 🟡） |
+| 2026-12-16 | **NFR-PERF-01 性能统计落地**：新增 `app/services/perf.py`（端到端口径 `articles.analyzed_at − raw_documents.fetched_at`，仅 `status IN ('analyzed','reviewed')` 且无 `duplicate_of`；线性插值 P50/P95/P99；目标判定 pass/fail/insufficient_samples/no_data；按本地日聚合）、`scripts/perf_report.py`（`--days/--since/--until/--target-minutes/--min-samples/--slowest/--json/--database-url`，附带 succeeded Agent 运行耗时）、`tests/unit/test_perf_report.py`（7 用例）；实库试跑 `--days 0`：9 篇样本 P50=621.33 / P95=634.97 分钟（手工隔日分析 + 样本不足 100 条 → `insufficient_samples`，不构成达标结论），succeeded run P50=0.05 / P95=0.88 分钟；ruff 通过、单元 **175 passed**（+7）、含 DB 合计 **188**；RTM 升 v3.3：NFR-PERF-01 ⬜ → 🟡、备注改准确（已有时间戳/`latency_ms`/Langfuse 基础埋点，缺持续调度样本与压测）；计数 95：✅ 70 / 🟡 23 / ⬜ 2 |
+| 2026-12-16 | **FR-RPT-01 单条资讯解读与重点推荐**：新增 `app/prompts/report.py`（`report.interpret.v1`）、`app/services/interpretation.py`（材料构造、提示词、证据子串校验/丢弃、T3/T4 或待证实不得「重点关注」并注明待证实、两次校验失败/模型不可用降级模板、Markdown 渲染与还原）、`app/services/recommendations.py`（重点推荐/值得关注/一般关注 + 可解释理由）；ReportAgent 新增 `interpret_article`（强模型 → 写 `reports(custom)` + `report_citations[1]` → 同 run Reviewer `citation_check`，未发布报告复用）；API `GET /api/v1/articles/recommended`（默认 `final_score ≥ 75` 最近 7 天，`limit/min_score/days/category/source_id`）、`GET /api/v1/articles/{id}/interpretation`、`POST /api/v1/articles/{id}/interpret`；前端资讯流「重点推荐」与文章详情「单条解读」卡片；测试新增 `tests/unit/test_interpretation.py` 8 例与 1 DB 集成用例；ruff、前端 typecheck/build 通过；单元 **183 passed**、含 DB **197 passed**；RTM v3.4：FR-RPT-01 ⬜ → ✅，计数 95：✅ 71 / 🟡 23 / ⬜ 1 |
+| 2026-12-17 | **README 按「合格 README 12 模块」规范重构**：按 `02一个合格的README文档.md` 组织为项目介绍 / 核心功能 / 技术栈 / 系统架构 / 项目目录 / 环境要求 / 安装部署 / 配置说明 / 使用示例 / 核心流程 / 开发规范 / 后续规划 12 节，补齐信源分级、Beat 11 项调度、订阅匹配规则、MCP 客户端配置与单条解读示例；历史实测细节保留在本文档；同步 RTM v3.4 计数（71/23/1）与测试 197（183 单元 + 14 DB）；重新生成 `docs/source-health-report-policy.json`（政策源 3/3 ok，首次运行遇 TLS/连接抖动，重跑恢复） |

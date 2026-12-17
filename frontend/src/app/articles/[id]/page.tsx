@@ -1,16 +1,31 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
-import { Alert, Card, Col, Descriptions, Divider, List, Row, Space, Spin, Statistic, Tag, Typography } from "antd";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Alert, Button, Card, Col, Descriptions, Divider, List, Row, Space, Spin, Statistic, Tag, Typography } from "antd";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 
-import { getArticle } from "@/lib/api";
+import { getArticle, getArticleInterpretation, interpretArticle } from "@/lib/api";
 
 export default function ArticleDetailPage() {
   const params = useParams<{ id: string }>();
   const id = Number(params?.id);
+  const queryClient = useQueryClient();
   const query = useQuery({ queryKey: ["article", id], queryFn: () => getArticle(id), enabled: Number.isFinite(id) });
+  const interpretationQuery = useQuery({
+    queryKey: ["article-interpretation", id],
+    queryFn: () => getArticleInterpretation(id),
+    enabled: Number.isFinite(id),
+    retry: false,
+  });
+  const interpretMutation = useMutation({
+    mutationFn: () => interpretArticle(id),
+    onSuccess: (data) => {
+      queryClient.setQueryData(["article-interpretation", id], data);
+      queryClient.invalidateQueries({ queryKey: ["recommended-articles"] });
+    },
+  });
+  const interpretation = interpretMutation.data ?? interpretationQuery.data;
 
   if (query.isLoading) return <Spin />;
   if (query.isError) return <Alert type="error" showIcon message={(query.error as Error).message} />;
@@ -74,6 +89,83 @@ export default function ArticleDetailPage() {
         ) : (
           <Typography.Text type="secondary">无要点</Typography.Text>
         )}
+      </Card>
+
+      <Card
+        title="单条解读"
+        extra={
+          <Button
+            type="primary"
+            loading={interpretMutation.isPending}
+            onClick={() => interpretMutation.mutate()}
+          >
+            {interpretation ? "重新生成" : "生成解读"}
+          </Button>
+        }
+      >
+        {interpretMutation.isError ? (
+          <Alert type="error" showIcon message={(interpretMutation.error as Error).message} style={{ marginBottom: 12 }} />
+        ) : null}
+        {interpretMutation.isPending ? <Spin tip="正在生成解读…" /> : null}
+        {interpretation ? (
+          <Space direction="vertical" size={12} style={{ width: "100%" }}>
+            <Space wrap>
+              <Tag color="purple">{interpretation.interpretation.recommendation}</Tag>
+              <Tag color={interpretation.generation_method === "template" ? "orange" : "blue"}>
+                {interpretation.generation_method === "template" ? "模板降级" : "强模型"}
+              </Tag>
+              <Tag>{interpretation.status}</Tag>
+              <Link href={`/reports/${interpretation.report_id}`}>查看解读报告</Link>
+            </Space>
+            <Typography.Title level={5} style={{ margin: 0 }}>
+              {interpretation.interpretation.headline}
+            </Typography.Title>
+            <Typography.Paragraph style={{ marginBottom: 0 }}>
+              {interpretation.interpretation.what_happened}
+            </Typography.Paragraph>
+            <Typography.Text strong>为什么值得关注</Typography.Text>
+            <List
+              size="small"
+              dataSource={interpretation.interpretation.why_it_matters}
+              renderItem={(item) => <List.Item style={{ paddingLeft: 8 }}>{item}</List.Item>}
+            />
+            <Typography.Text strong>解读要点（附原文证据）</Typography.Text>
+            <List
+              size="small"
+              dataSource={interpretation.interpretation.key_points}
+              renderItem={(item) => (
+                <List.Item style={{ paddingLeft: 8 }}>
+                  <Space direction="vertical" size={2}>
+                    <Typography.Text>{item.point}</Typography.Text>
+                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                      证据：{item.evidence}
+                    </Typography.Text>
+                  </Space>
+                </List.Item>
+              )}
+            />
+            {interpretation.interpretation.who_should_care?.length ? (
+              <Space wrap>
+                <Typography.Text type="secondary">建议关注：</Typography.Text>
+                {interpretation.interpretation.who_should_care.map((who) => (
+                  <Tag key={who}>{who}</Tag>
+                ))}
+              </Space>
+            ) : null}
+            <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>
+              可靠性提示：{interpretation.interpretation.reliability_note}
+            </Typography.Paragraph>
+            {interpretation.degraded_reason ? (
+              <Alert type="warning" showIcon message={`已降级为模板解读：${interpretation.degraded_reason}`} />
+            ) : null}
+          </Space>
+        ) : !interpretMutation.isPending ? (
+          <Typography.Text type="secondary">
+            {interpretationQuery.isLoading
+              ? "加载中…"
+              : "尚未生成解读。点击「生成解读」将由强模型基于已入库摘要、要点证据与原文片段生成结构化解读，并写入报告与审核记录。"}
+          </Typography.Text>
+        ) : null}
       </Card>
 
       <Row gutter={16}>
