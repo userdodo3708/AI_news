@@ -458,9 +458,14 @@ CREATE TABLE eval_cases (
     task_type     text NOT NULL CHECK (task_type IN ('summary','classification','entity_extraction','importance_rank','dedup','qa')),
     input_ref     jsonb NOT NULL,
     expected      jsonb NOT NULL,
+    -- 评测标注来源（TD-10）：human=人工金标；baseline=现有产出基线（不可对外宣称准确率）；model=模型生成
+    label_source  text NOT NULL DEFAULT 'baseline' CHECK (label_source IN ('human','baseline','model')),
+    labeled_by    text,
+    labeled_at    timestamptz,
     notes         text,
     created_at    timestamptz NOT NULL DEFAULT now()
 );
+CREATE INDEX idx_eval_cases_task_label ON eval_cases (task_type, label_source);
 
 CREATE TABLE eval_results (
     id             BIGSERIAL PRIMARY KEY,

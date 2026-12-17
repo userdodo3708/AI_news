@@ -1,14 +1,19 @@
 """评估指标纯函数单元测试（DEVELOPMENT_PLAN §12.1 评估集 v1）。"""
 
 from app.services.evaluation import (
+    best_event_threshold,
+    best_threshold,
     classification_metrics,
     cosine_similarity,
     dedup_metrics,
     entity_prf,
+    event_merge_decision,
     evidence_locatable,
     mean_or_none,
     not_found_rate,
     regression_gate,
+    sweep_event_threshold,
+    sweep_threshold,
 )
 
 
@@ -109,3 +114,43 @@ def test_regression_gate_uses_custom_threshold():
     assert regression_gate(report, threshold=0.1)["failed"] is False
     assert regression_gate(report, threshold=0.05)["failed"] is True
     assert mean_or_none([0.5, 1.0]) == 0.75
+
+
+def test_sweep_threshold_and_best_threshold():
+    labels = [True, True, True, False, False, False]
+    scores = [0.97, 0.96, 0.93, 0.90, 0.70, 0.60]
+    rows = sweep_threshold(labels, scores, thresholds=[0.9, 0.95, 0.99])
+    assert [row["threshold"] for row in rows] == [0.9, 0.95, 0.99]
+    assert rows[0]["tp"] == 3 and rows[0]["fp"] == 1
+    assert rows[1]["precision"] == 1.0 and rows[1]["recall"] == 0.6667
+    best = best_threshold(labels, scores)
+    assert best is not None and best["f1"] == 1.0 and best["threshold"] >= 0.93
+
+
+def test_sweep_threshold_requires_both_classes():
+    assert best_threshold([True, True], [0.9, 0.8]) is None
+    assert sweep_threshold([], []) == []
+
+
+def test_event_merge_decision_matches_knowledge_rule():
+    assert event_merge_decision(0.9, 0.1, 0.0, sim_threshold=0.85) is False
+    assert event_merge_decision(0.9, 0.35, 0.0, sim_threshold=0.85) is True
+    assert event_merge_decision(0.5, 0.1, 0.6, sim_threshold=0.85) is False
+    assert event_merge_decision(0.2, 0.7, 0.0, sim_threshold=0.85) is True
+    assert event_merge_decision(0.8, 0.0, 0.0, sim_threshold=0.85) is False
+
+
+def test_sweep_event_threshold_prefers_balanced_accuracy():
+    samples = [
+        (0.96, 0.5, 0.8, True),
+        (0.93, 0.2, 0.6, True),
+        (0.60, 0.1, 0.0, False),
+        (0.70, 0.0, 0.0, False),
+    ]
+    rows = sweep_event_threshold(samples, thresholds=[0.8, 0.9, 0.95])
+    assert [row["threshold"] for row in rows] == [0.8, 0.9, 0.95]
+    # 0.9 阈值命中 2 个正例、排除 2 个负例 → balanced_accuracy=1.0
+    assert rows[1]["balanced_accuracy"] == 1.0 and rows[1]["f1"] == 1.0
+    best = best_event_threshold(samples)
+    assert best is not None and best["threshold"] >= 0.9 and best["balanced_accuracy"] == 1.0
+    assert best_event_threshold([(0.9, 0.5, 0.5, True)]) is None

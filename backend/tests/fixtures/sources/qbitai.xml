@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>量子位</title>
+    <link>https://www.qbitai.com</link>
+    <description>追踪人工智能新趋势</description>
+    <item>
+      <title>国产开源大模型发布新一代智能体框架</title>
+      <link>https://www.qbitai.com/2026/12/123456.html</link>
+      <pubDate>Wed, 16 Dec 2026 09:30:00 +0800</pubDate>
+      <description><![CDATA[<p>该框架支持多智能体协作与工具调用，并在多个基准上取得领先。</p>]]></description>
+      <author>量子位编辑部</author>
+    </item>
+    <item>
+      <title>多模态推理模型在医疗影像任务上超过专家基线</title>
+      <link>https://www.qbitai.com/2026/12/123457.html</link>
+      <pubDate>Wed, 16 Dec 2026 08:00:00 +0800</pubDate>
+      <description>研究团队公开了训练配方与评测细节。</description>
+    </item>
+  </channel>
+</rss>

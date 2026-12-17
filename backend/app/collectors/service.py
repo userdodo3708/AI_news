@@ -24,6 +24,7 @@ from app.collectors.adapters import (
     SignalsOnlySource,
     fetch_github_api,
     fetch_html,
+    fetch_playwright,
     fetch_rss,
 )
 from app.collectors.ratelimit import DomainRateLimiter
@@ -113,7 +114,9 @@ def _fetch_with_compliance(
     if method == "api":
         raise AdapterError("api 适配器当前仅支持 signals_only 信源（Hacker News 热度信号）")
     if method == "playwright":
-        raise AdapterError("Playwright 适配器尚未实现（阶段 1 后续里程碑）")
+        limit = max_items or settings.html_max_article_links
+        # 浏览器/依赖不可用时 fetch_playwright 内部降级为 HTTP 抓取并在 raw_meta 标记 fallback
+        return fetch_playwright(client, source, limiter, max_items=limit)
     raise AdapterError(f"未知抓取方式: {method}")
 
 

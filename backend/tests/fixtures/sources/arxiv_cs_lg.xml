@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>cs.LG updates on arXiv.org</title>
+    <link>https://rss.arxiv.org/rss/cs.LG</link>
+    <item>
+      <title>Scaling Laws for Tool-Using Language Agents</title>
+      <link>https://arxiv.org/abs/2612.00005</link>
+      <description>arXiv:2612.00005v1 Announce Type: new</description>
+      <pubDate>Tue, 16 Dec 2026 00:00:00 -0500</pubDate>
+      <author>Frank Ma</author>
+    </item>
+    <item>
+      <title>Efficient Fine-Tuning with Low-Rank Adapters at Scale</title>
+      <link>https://arxiv.org/abs/2612.00006</link>
+      <description>arXiv:2612.00006v1 Announce Type: new</description>
+      <pubDate>Tue, 16 Dec 2026 00:00:00 -0500</pubDate>
+      <author>Grace Sun</author>
+    </item>
+  </channel>
+</rss>

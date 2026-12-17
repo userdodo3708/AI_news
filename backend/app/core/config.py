@@ -152,6 +152,7 @@ class Settings(BaseSettings):
     chunk_size_chars: int = 800
     chunk_overlap_chars: int = 100
     l4_duplicate_threshold: float = 0.95
+    l4_max_chunks: int = 12  # L4 判重时参与比较的 chunk 数上限（TD-D01 多 chunk 最大相似度）
 
     # ---- 质量流程（Q17）----
     human_spot_check_daily: int = 10
@@ -165,6 +166,17 @@ class Settings(BaseSettings):
     knowledge_min_score: float = 75.0  # ≥ 该分数才做知识沉淀
     knowledge_max_items_per_article: int = 1
     topic_max_tags_per_article: int = 5
+    # 实体归一（TD-D03）：向量相似候选 + LLM 确认；LLM 不可用时仅接受 ≥ auto 阈值的高置信合并
+    entity_merge_similarity: float = 0.92
+    entity_merge_auto_similarity: float = 0.97
+    entity_merge_llm_confirm: bool = True
+    entity_merge_max_entities: int = 120
+    # 候选话题发现（TD-D21）：backend=auto 优先 BERTopic，缺依赖时回退 TF-IDF 确定性聚类
+    topic_cluster_backend: Literal["auto", "bertopic", "tfidf"] = "auto"
+    topic_cluster_similarity: float = 0.35
+    topic_cluster_min_size: int = 3
+    topic_cluster_max_topics: int = 20
+    topic_cluster_window_days: int = 14
 
     # ---- Trend Agent（DEVELOPMENT_PLAN §6.2.5）----
     trend_window_days: int = 7

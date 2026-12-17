@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:arxiv="http://arxiv.org/schemas/atom">
+  <channel>
+    <title>cs.AI updates on arXiv.org</title>
+    <link>https://rss.arxiv.org/rss/cs.AI</link>
+    <description>cs.AI updates on arXiv.org</description>
+    <item>
+      <title>Agentic Retrieval with Tool Feedback for Long-Horizon Tasks</title>
+      <link>https://arxiv.org/abs/2612.00001</link>
+      <description>arXiv:2612.00001v1 Announce Type: new</description>
+      <pubDate>Tue, 16 Dec 2026 00:00:00 -0500</pubDate>
+      <author>Alice Zhang, Bob Li</author>
+    </item>
+    <item>
+      <title>Benchmarking Multi-Agent Planning under Partial Observability</title>
+      <link>https://arxiv.org/abs/2612.00002</link>
+      <description>arXiv:2612.00002v1 Announce Type: new</description>
+      <pubDate>Tue, 16 Dec 2026 00:00:00 -0500</pubDate>
+      <author>Carol Wu</author>
+    </item>
+  </channel>
+</rss>

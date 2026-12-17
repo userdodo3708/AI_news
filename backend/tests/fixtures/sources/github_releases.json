@@ -1,0 +1,32 @@
+[
+  {
+    "tag_name": "v1.2.0",
+    "name": "v1.2.0: agent runtime",
+    "html_url": "https://github.com/example/agent-runtime/releases/tag/v1.2.0",
+    "published_at": "2026-12-16T08:00:00Z",
+    "draft": false,
+    "prerelease": false,
+    "body": "## Highlights\n- multi-step tool execution\n- checkpoint resume",
+    "author": {"login": "octocat"}
+  },
+  {
+    "tag_name": "v1.1.0",
+    "name": "v1.1.0",
+    "html_url": "https://github.com/example/agent-runtime/releases/tag/v1.1.0",
+    "published_at": "2026-12-10T08:00:00Z",
+    "draft": false,
+    "prerelease": false,
+    "body": "Bug fixes.",
+    "author": {"login": "octocat"}
+  },
+  {
+    "tag_name": "v2.0.0-rc1",
+    "name": "v2.0.0-rc1",
+    "html_url": "https://github.com/example/agent-runtime/releases/tag/v2.0.0-rc1",
+    "published_at": "2026-12-17T08:00:00Z",
+    "draft": true,
+    "prerelease": true,
+    "body": "Draft release should be ignored.",
+    "author": {"login": "octocat"}
+  }
+]

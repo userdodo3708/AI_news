@@ -20,6 +20,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
+from app.core.embeddings import EmbeddingClient, EmbeddingError
 from app.core.llm import LLMClient, LLMError, extract_json
 from app.core.observability import current_scope, get_tracer
 from app.db.models import (
@@ -35,11 +36,12 @@ from app.db.models import (
     Source,
     Topic,
 )
-from app.prompts.knowledge import CONFLICT_JUDGE_SYSTEM, PROMPT_VERSION
+from app.prompts.knowledge import CONFLICT_JUDGE_SYSTEM, ENTITY_MERGE_SYSTEM, PROMPT_VERSION
 from app.runtime.context import AgentContext
 from app.runtime.errors import AgentError, AgentNotImplementedError, BudgetExceeded, MaxStepsExceeded
 from app.runtime.recorder import record_step
 from app.services.evaluation import cosine_similarity
+from app.services.topic_discovery import discover_topic_clusters, emerging_from_windows
 
 logger = logging.getLogger(__name__)
 
@@ -134,10 +136,24 @@ class _EventState:
 class KnowledgeAgent:
     name = "knowledge"
 
-    def __init__(self, *, settings: Settings | None = None, llm: Any = None, sleep: Any = time.sleep) -> None:
+    def __init__(
+        self,
+        *,
+        settings: Settings | None = None,
+        llm: Any = None,
+        embeddings: Any = None,
+        sleep: Any = time.sleep,
+    ) -> None:
         self.settings = settings or get_settings()
         self.llm = llm or LLMClient(self.settings)
+        self._embeddings = embeddings
         self._sleep = sleep
+
+    @property
+    def embeddings(self) -> Any:
+        if self._embeddings is None:
+            self._embeddings = EmbeddingClient(self.settings, sleep=self._sleep)
+        return self._embeddings
 
     def run(self, ctx: AgentContext, action: str = "ingest", **_: Any) -> dict[str, Any]:
         if ctx.db is None:
@@ -146,6 +162,8 @@ class KnowledgeAgent:
             return self._ingest(ctx)
         if action == "reconcile":
             return self._reconcile(ctx)
+        if action == "discover_topics":
+            return self._discover_topics(ctx)
         raise AgentNotImplementedError(f"knowledge 不支持动作 {action!r}（订阅追踪属三期）")
 
     # ------------------------------------------------------------------ ingest
@@ -250,7 +268,7 @@ class KnowledgeAgent:
             )
             ctx.step_no += 1
 
-        entities_merged = self._merge_entities(db, entity_ids)
+        entities_merged = self._merge_entities(db, entity_ids, ctx=ctx)
         db.commit()
 
         scope = current_scope()
@@ -298,6 +316,19 @@ class KnowledgeAgent:
                     "prompt_version": PROMPT_VERSION,
                 },
             ).end()
+            tracer.span(
+                scope.trace_id,
+                "knowledge.entity_merge",
+                output={"merged": entities_merged},
+                metadata={
+                    "run_id": ctx.run_id,
+                    "merged": entities_merged,
+                    "vector_similarity": settings.entity_merge_similarity,
+                    "auto_similarity": settings.entity_merge_auto_similarity,
+                    "llm_confirm": settings.entity_merge_llm_confirm,
+                    "prompt_version": PROMPT_VERSION,
+                },
+            ).end()
 
         return {
             "articles": len(processed),
@@ -328,7 +359,7 @@ class KnowledgeAgent:
         entity_ids = set(
             db.scalars(select(Entity.id).where(Entity.merged_into.is_(None)).order_by(Entity.id).limit(500)).all()
         )
-        merged = self._merge_entities(db, entity_ids)
+        merged = self._merge_entities(db, entity_ids, ctx=ctx)
         db.commit()
         record_step(
             db,
@@ -339,6 +370,146 @@ class KnowledgeAgent:
         )
         ctx.step_no += 1
         return {"expired_knowledge": len(expired), "entities_merged": merged}
+
+    # ------------------------------------------------------------ discover_topics
+    def _discover_topics(self, ctx: AgentContext) -> dict[str, Any]:
+        """候选话题发现（TD-D21）：BERTopic/HDBSCAN 优先，缺依赖回退 TF-IDF 确定性聚类。
+
+        只写 `topics`（origin=discovered、status=candidate）与 `article_topics`，不改动文章；
+        主题标签由簇内高频词生成，不引入外部知识；`is_emerging` 由近窗口/前窗口文章数判定。
+        """
+        db = ctx.db
+        settings = self.settings
+        if ctx.step_no >= ctx.max_steps:
+            raise MaxStepsExceeded(f"节点 knowledge 超过最大步数 {ctx.max_steps}")
+        params = ctx.params or {}
+        now = datetime.now(UTC)
+        window_days = int(params.get("window_days") or settings.topic_cluster_window_days)
+        min_size = int(params.get("min_size") or settings.topic_cluster_min_size)
+        threshold = float(params.get("threshold") or settings.topic_cluster_similarity)
+        max_topics = int(params.get("max_topics") or settings.topic_cluster_max_topics)
+        limit = int(params.get("limit") or 300)
+        cutoff = now - timedelta(days=max(1, window_days))
+        articles = list(
+            db.scalars(
+                select(Article)
+                .where(
+                    Article.status.in_(("analyzed", "reviewed")),
+                    Article.duplicate_of.is_(None),
+                    func.coalesce(Article.published_at, Article.analyzed_at) >= cutoff,
+                )
+                .order_by(Article.final_score.desc(), Article.id)
+                .limit(max(1, limit))
+            ).all()
+        )
+        docs = {
+            int(article.id): " ".join(
+                part
+                for part in (
+                    article.title or "",
+                    article.summary_zh or article.summary or "",
+                    " ".join(str(tag) for tag in (article.tags or [])),
+                )
+                if part
+            )
+            for article in articles
+        }
+        clusters, backend = discover_topic_clusters(
+            docs,
+            backend=settings.topic_cluster_backend,
+            threshold=threshold,
+            min_size=min_size,
+            max_topics=max_topics,
+        )
+        recent_cutoff = now - timedelta(days=max(1, settings.trend_window_days))
+        published_by_id = {
+            int(article.id): (article.published_at or article.analyzed_at or now) for article in articles
+        }
+        created = updated = links = 0
+        emerging_labels: list[str] = []
+        for cluster in clusters:
+            slug = topic_slug(cluster.label)
+            if not slug:
+                continue
+            recent = [aid for aid in cluster.article_ids if published_by_id.get(aid, now) >= recent_cutoff]
+            prior = [aid for aid in cluster.article_ids if published_by_id.get(aid, now) < recent_cutoff]
+            emerging = emerging_from_windows(recent, prior, min_events=settings.trend_emerging_min_events)
+            topic = db.scalar(select(Topic).where(Topic.slug == slug))
+            if topic is None:
+                topic = Topic(
+                    name=cluster.label,
+                    slug=slug,
+                    keywords=cluster.keywords,
+                    origin="discovered",
+                    status="candidate",
+                    is_emerging=emerging,
+                )
+                db.add(topic)
+                db.flush()
+                created += 1
+            else:
+                keywords = sorted({*(topic.keywords or []), *cluster.keywords})[:12]
+                topic.keywords = keywords
+                topic.is_emerging = emerging
+                if topic.status == "archived":
+                    topic.status = "candidate"
+                updated += 1
+            for article_id in cluster.article_ids:
+                existing = db.get(ArticleTopic, (int(article_id), int(topic.id)))
+                if existing is None:
+                    db.add(
+                        ArticleTopic(
+                            article_id=int(article_id),
+                            topic_id=int(topic.id),
+                            score=Decimal(str(round(float(cluster.score), 3))),
+                        )
+                    )
+                    links += 1
+            if emerging:
+                emerging_labels.append(cluster.label)
+        db.commit()
+        record_step(
+            db,
+            ctx.run_id,
+            agent_name="knowledge",
+            tool_name="discover_topics",
+            input={"window_days": window_days, "min_size": min_size, "threshold": threshold},
+            output={
+                "articles": len(docs),
+                "clusters": len(clusters),
+                "topics_created": created,
+                "topics_updated": updated,
+                "article_topics": links,
+                "backend": backend,
+                "emerging": emerging_labels,
+            },
+        )
+        ctx.step_no += 1
+        scope = current_scope()
+        tracer = get_tracer(settings)
+        if scope and scope.trace_id and tracer.enabled:
+            tracer.span(
+                scope.trace_id,
+                "knowledge.topic_discover",
+                input={"articles": len(docs), "window_days": window_days},
+                output={"clusters": len(clusters), "created": created, "updated": updated, "links": links},
+                metadata={
+                    "run_id": ctx.run_id,
+                    "backend": backend,
+                    "threshold": threshold,
+                    "min_size": min_size,
+                    "emerging": len(emerging_labels),
+                },
+            ).end()
+        return {
+            "articles": len(docs),
+            "clusters": len(clusters),
+            "topics_created": created,
+            "topics_updated": updated,
+            "article_topics": links,
+            "backend": backend,
+            "emerging": emerging_labels,
+        }
 
     # ---------------------------------------------------------------- helpers
     @staticmethod
@@ -723,9 +894,17 @@ class KnowledgeAgent:
         return bool(data.get("contradict")) if "contradict" in data else None
 
     # ---------------------------------------------------------------- entities
-    def _merge_entities(self, db: Session, entity_ids: set[int]) -> int:
+    def _merge_entities(self, db: Session, entity_ids: set[int], *, ctx: AgentContext | None = None) -> int:
+        """实体归一：先按规范化 key 精确合并，再做向量相似候选合并（TD-D03）。"""
         if not entity_ids:
             return 0
+        merged = self._merge_by_normalized_key(db, entity_ids)
+        merged += self._merge_by_vector(db, entity_ids, ctx=ctx)
+        if merged:
+            db.flush()
+        return merged
+
+    def _merge_by_normalized_key(self, db: Session, entity_ids: set[int]) -> int:
         entities = db.scalars(
             select(Entity).where(Entity.id.in_(entity_ids), Entity.merged_into.is_(None)).order_by(Entity.id)
         ).all()
@@ -741,13 +920,131 @@ class KnowledgeAgent:
                 continue
             if target.id == entity.id:
                 continue
-            self._merge_one_entity(db, source=entity, target=target)
+            self._merge_one_entity(
+                db, source=entity, target=target, audit={"method": "normalized_key", "key": key}
+            )
+            merged += 1
+        return merged
+
+    def _merge_by_vector(self, db: Session, entity_ids: set[int], *, ctx: AgentContext | None = None) -> int:
+        """向量相似候选合并：同类型实体余弦 ≥ 阈值，LLM 确认（不可用时仅接受 ≥ 自动阈值）。
+
+        合并结果写入 `target.external_ids.merges`（审计：来源实体、相似度、方式、时间），
+        并保留 `source.merged_into` 供回溯；不会删除任何实体行。
+        """
+        entities = list(
+            db.scalars(
+                select(Entity)
+                .where(Entity.id.in_(entity_ids), Entity.merged_into.is_(None))
+                .order_by(Entity.id)
+                .limit(max(2, int(self.settings.entity_merge_max_entities)))
+            ).all()
+        )
+        if len(entities) < 2:
+            return 0
+        names = [entity.canonical_name or entity.name for entity in entities]
+        try:
+            vectors = self.embeddings.embed_texts(names)
+        except EmbeddingError as exc:
+            logger.info("实体向量合并跳过（Embedding 不可用）：%s", exc)
+            return 0
+        if len(vectors) != len(entities):
+            return 0
+        for entity, vector in zip(entities, vectors, strict=False):
+            if vector:
+                entity.embedding = [float(value) for value in vector]
+        candidates: list[tuple[float, Entity, Entity]] = []
+        for index, left in enumerate(entities):
+            for right_index in range(index + 1, len(entities)):
+                right = entities[right_index]
+                if left.entity_type != right.entity_type:
+                    continue
+                similarity = cosine_similarity(vectors[index], vectors[right_index])
+                if similarity >= self.settings.entity_merge_similarity:
+                    candidates.append((similarity, left, right))
+        candidates.sort(key=lambda item: item[0], reverse=True)
+        merged = 0
+        consumed: set[int] = set()
+        for similarity, left, right in candidates:
+            if int(left.id) in consumed or int(right.id) in consumed:
+                continue
+            confirmed = (
+                self._confirm_entity_merge(ctx, db, left, right, similarity)
+                if self.settings.entity_merge_llm_confirm
+                else similarity >= self.settings.entity_merge_auto_similarity
+            )
+            if not confirmed:
+                continue
+            left_strength = (int(left.mention_count or 0), -int(left.id))
+            right_strength = (int(right.mention_count or 0), -int(right.id))
+            target, source = (left, right) if left_strength >= right_strength else (right, left)
+            self._merge_one_entity(
+                db, source=source, target=target,
+                audit={"method": "vector", "similarity": round(similarity, 4)},
+            )
+            consumed.add(int(source.id))
             merged += 1
         if merged:
             db.flush()
         return merged
 
-    def _merge_one_entity(self, db: Session, *, source: Entity, target: Entity) -> None:
+    def _confirm_entity_merge(
+        self, ctx: AgentContext | None, db: Session, left: Entity, right: Entity, similarity: float
+    ) -> bool:
+        """LLM 确认向量候选；不可用/失败时退回「仅高置信自动阈值」保守策略。"""
+        auto = similarity >= self.settings.entity_merge_auto_similarity
+        if ctx is None:
+            return auto
+        available = getattr(self.llm, "available", None)
+        if available is None or not available("medium"):
+            return auto
+        payload = (
+            f"实体 A：\n名称：{left.canonical_name}\n类型：{left.entity_type}\n别名：{left.aliases or []}\n"
+            f"描述：{(left.description or '')[:300]}\n\n"
+            f"实体 B：\n名称：{right.canonical_name}\n类型：{right.entity_type}\n别名：{right.aliases or []}\n"
+            f"描述：{(right.description or '')[:300]}\n\n向量相似度：{similarity:.4f}"
+        )
+        messages = [
+            {"role": "system", "content": ENTITY_MERGE_SYSTEM},
+            {"role": "user", "content": payload},
+        ]
+        started = time.perf_counter()
+        try:
+            resp = self.llm.chat("medium", messages, max_tokens=256, temperature=0.0, json_mode=True)
+            data = extract_json(resp.text)
+        except LLMError as exc:
+            record_step(
+                db,
+                ctx.run_id,
+                agent_name="knowledge",
+                tool_name="entity_merge_judge",
+                status="error",
+                error=str(exc)[:500],
+                latency_ms=int((time.perf_counter() - started) * 1000),
+            )
+            ctx.step_no += 1
+            return auto
+        ctx.tokens_used += resp.tokens_in + resp.tokens_out
+        record_step(
+            db,
+            ctx.run_id,
+            agent_name="knowledge",
+            tool_name="entity_merge_judge",
+            input={"left_id": int(left.id), "right_id": int(right.id), "similarity": round(similarity, 4)},
+            output={"same_entity": bool(data.get("same_entity")), "reason": str(data.get("reason") or "")[:300]},
+            tokens_in=resp.tokens_in,
+            tokens_out=resp.tokens_out,
+            latency_ms=int((time.perf_counter() - started) * 1000),
+            cost_usd=resp.cost_usd,
+        )
+        ctx.step_no += 1
+        if "same_entity" not in data:
+            return auto
+        return bool(data.get("same_entity"))
+
+    def _merge_one_entity(
+        self, db: Session, *, source: Entity, target: Entity, audit: dict[str, Any] | None = None
+    ) -> None:
         for link in db.scalars(select(ArticleEntity).where(ArticleEntity.entity_id == source.id)).all():
             existing = db.get(ArticleEntity, (int(link.article_id), int(target.id)))
             if existing is not None:
@@ -789,3 +1086,16 @@ class KnowledgeAgent:
         if source.last_seen_at and (target.last_seen_at is None or source.last_seen_at > target.last_seen_at):
             target.last_seen_at = source.last_seen_at
         source.mention_count = 0
+        if audit is not None:
+            external = dict(target.external_ids or {})
+            merges = [item for item in (external.get("merges") or []) if isinstance(item, dict)]
+            merges.append(
+                {
+                    "entity_id": int(source.id),
+                    "name": source.canonical_name,
+                    "at": datetime.now(UTC).isoformat(),
+                    **audit,
+                }
+            )
+            external["merges"] = merges[-20:]
+            target.external_ids = external

@@ -12,7 +12,26 @@ from collections.abc import Iterable, Mapping, Sequence
 from statistics import mean
 from typing import Any
 
+from app.pipeline.dedup import cosine_similarity
 from app.pipeline.evidence import normalize_text, validate_key_points
+
+__all__ = [
+    "best_event_threshold",
+    "best_threshold",
+    "classification_metrics",
+    "cosine_similarity",
+    "dedup_metrics",
+    "entity_prf",
+    "event_merge_decision",
+    "evidence_locatable",
+    "mean_or_none",
+    "ndcg_at_k",
+    "not_found_rate",
+    "regression_gate",
+    "spearman_correlation",
+    "sweep_event_threshold",
+    "sweep_threshold",
+]
 
 
 def classification_metrics(pairs: Sequence[tuple[str, str]]) -> dict[str, Any]:
@@ -111,21 +130,151 @@ def evidence_locatable(points: Sequence[dict[str, Any]], source_text: str) -> di
     }
 
 
-def cosine_similarity(left: Sequence[float], right: Sequence[float]) -> float:
-    """与 pgvector `<=>`（1 - 余弦距离）口径一致的余弦相似度。"""
-    if not left or not right or len(left) != len(right):
-        return 0.0
-    dot = sum(a * b for a, b in zip(left, right, strict=False))
-    norm_left = math.sqrt(sum(a * a for a in left))
-    norm_right = math.sqrt(sum(b * b for b in right))
-    if norm_left == 0 or norm_right == 0:
-        return 0.0
-    return dot / (norm_left * norm_right)
-
-
 def mean_or_none(values: Iterable[float]) -> float | None:
     items = [float(value) for value in values]
     return round(mean(items), 4) if items else None
+
+
+def sweep_threshold(
+    labels: Sequence[bool], scores: Sequence[float], thresholds: Sequence[float] | None = None
+) -> list[dict[str, Any]]:
+    """阈值扫描（TD-D01/TD-D21 校准）：预测 = score ≥ threshold，逐点给出 P/R/F1/accuracy。"""
+    pairs = [(bool(label), float(score)) for label, score in zip(labels, scores, strict=False)]
+    if not pairs:
+        return []
+    if thresholds is None:
+        unique = sorted({round(score, 4) for _, score in pairs})
+        thresholds = sorted({0.5, 0.6, 0.7, 0.75, 0.8, 0.85, 0.9, 0.92, 0.95, 0.97, 0.99, *unique})
+    rows: list[dict[str, Any]] = []
+    for threshold in thresholds:
+        metrics = dedup_metrics([score >= float(threshold) for _, score in pairs], [label for label, _ in pairs])
+        precision, recall = metrics["precision"], metrics["recall"]
+        f1 = (
+            round(2 * precision * recall / (precision + recall), 4)
+            if precision is not None and recall is not None and (precision + recall) > 0
+            else None
+        )
+        rows.append(
+            {
+                "threshold": round(float(threshold), 4),
+                "precision": precision,
+                "recall": recall,
+                "f1": f1,
+                "accuracy": metrics["accuracy"],
+                "tp": metrics["tp"],
+                "fp": metrics["fp"],
+                "fn": metrics["fn"],
+                "tn": metrics["tn"],
+            }
+        )
+    return rows
+
+
+def best_threshold(
+    labels: Sequence[bool], scores: Sequence[float], thresholds: Sequence[float] | None = None
+) -> dict[str, Any] | None:
+    """在扫描结果中选 F1 最高（并列时 accuracy、再阈值较高）的阈值；样本缺正/负例时返回 None。"""
+    if len({bool(label) for label in labels}) < 2:
+        return None
+    rows = [row for row in sweep_threshold(labels, scores, thresholds) if row["f1"] is not None]
+    if not rows:
+        return None
+    return max(rows, key=lambda row: (row["f1"], row["accuracy"], row["threshold"]))
+
+
+def event_merge_decision(
+    similarity: float,
+    title_overlap: float,
+    entity_overlap: float,
+    *,
+    sim_threshold: float,
+    title_min: float = 0.3,
+    entity_min: float = 0.5,
+    title_only_min: float = 0.6,
+) -> bool:
+    """与 Knowledge Agent 事件归并规则保持一致（TD-D21 阈值校准共用）。"""
+    return (similarity >= sim_threshold and (title_overlap >= title_min or entity_overlap >= entity_min)) or (
+        title_overlap >= title_only_min
+    )
+
+
+def sweep_event_threshold(
+    samples: Sequence[tuple[float, float, float, bool]],
+    *,
+    thresholds: Sequence[float] | None = None,
+    title_min: float = 0.3,
+    entity_min: float = 0.5,
+) -> list[dict[str, Any]]:
+    """事件归并阈值扫描：samples = (similarity, title_overlap, entity_overlap, label)。
+
+    使用 balanced accuracy（正/负例召回均值）排序，避免负例远多于正例时偏向「全不合并」。
+    """
+    pairs = [(float(sim), float(title), float(entity), bool(label)) for sim, title, entity, label in samples]
+    if not pairs:
+        return []
+    if thresholds is None:
+        thresholds = [0.7, 0.75, 0.8, 0.82, 0.85, 0.88, 0.9, 0.92, 0.95, 0.97, 0.99]
+    rows: list[dict[str, Any]] = []
+    for threshold in thresholds:
+        predictions = [
+            event_merge_decision(sim, title, entity, sim_threshold=float(threshold), title_min=title_min, entity_min=entity_min)
+            for sim, title, entity, _ in pairs
+        ]
+        labels = [label for *_, label in pairs]
+        metrics = dedup_metrics(predictions, labels)
+        positives = [pred for pred, label in zip(predictions, labels, strict=False) if label]
+        negatives = [pred for pred, label in zip(predictions, labels, strict=False) if not label]
+        recall_pos = (sum(1 for pred in positives if pred) / len(positives)) if positives else None
+        recall_neg = (sum(1 for pred in negatives if not pred) / len(negatives)) if negatives else None
+        balanced = (
+            round((recall_pos + recall_neg) / 2, 4)
+            if recall_pos is not None and recall_neg is not None
+            else None
+        )
+        precision, recall = metrics["precision"], metrics["recall"]
+        f1 = (
+            round(2 * precision * recall / (precision + recall), 4)
+            if precision is not None and recall is not None and (precision + recall) > 0
+            else None
+        )
+        rows.append(
+            {
+                "threshold": round(float(threshold), 4),
+                "precision": precision,
+                "recall": recall,
+                "f1": f1,
+                "balanced_accuracy": balanced,
+                "accuracy": metrics["accuracy"],
+                "tp": metrics["tp"],
+                "fp": metrics["fp"],
+                "fn": metrics["fn"],
+                "tn": metrics["tn"],
+            }
+        )
+    return rows
+
+
+def best_event_threshold(
+    samples: Sequence[tuple[float, float, float, bool]],
+    *,
+    thresholds: Sequence[float] | None = None,
+    title_min: float = 0.3,
+    entity_min: float = 0.5,
+) -> dict[str, Any] | None:
+    """选 balanced accuracy 最高（并列时 F1、再阈值较高）的事件归并阈值；缺正/负例返回 None。"""
+    if len({bool(label) for *_, label in samples}) < 2:
+        return None
+    rows = [
+        row
+        for row in sweep_event_threshold(samples, thresholds=thresholds, title_min=title_min, entity_min=entity_min)
+        if row["balanced_accuracy"] is not None
+    ]
+    if not rows:
+        return None
+    return max(
+        rows,
+        key=lambda row: (row["balanced_accuracy"], row["f1"] or 0.0, row["threshold"]),
+    )
 
 
 def _ranks(values: Sequence[float]) -> list[float]:

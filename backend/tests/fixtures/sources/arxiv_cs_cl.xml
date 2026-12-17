@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>cs.CL updates on arXiv.org</title>
+    <link>https://rss.arxiv.org/rss/cs.CL</link>
+    <item>
+      <title>Faithful Summarization with Citation-Aware Decoding</title>
+      <link>https://arxiv.org/abs/2612.00003</link>
+      <description>arXiv:2612.00003v1 Announce Type: new</description>
+      <pubDate>Tue, 16 Dec 2026 00:00:00 -0500</pubDate>
+      <author>Dana Liu</author>
+    </item>
+    <item>
+      <title>Cross-Lingual Retrieval for Low-Resource Languages</title>
+      <link>https://arxiv.org/abs/2612.00004</link>
+      <description>arXiv:2612.00004v1 Announce Type: new</description>
+      <pubDate>Tue, 16 Dec 2026 00:00:00 -0500</pubDate>
+      <author>Evan Chen</author>
+    </item>
+  </channel>
+</rss>

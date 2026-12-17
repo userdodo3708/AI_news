@@ -55,6 +55,13 @@ def _args() -> argparse.Namespace:
     parser.add_argument("--compare", action="store_true", help="只输出各任务最近两个批次的对比报告")
     parser.add_argument("--fail-on-regression", action="store_true", help="对比出现回退时以退出码 2 结束（CI 门禁）")
     parser.add_argument("--max-regression", type=float, default=0.05, help="允许的最大回退幅度（默认 0.05）")
+    parser.add_argument(
+        "--label-source",
+        choices=("auto", "human", "baseline", "all"),
+        default="auto",
+        help="--compare 使用的标注来源：auto=有金标用金标，否则全部；human/baseline 限定来源；all=全部（TD-10）",
+    )
+    parser.add_argument("--seed-limit", type=int, default=100, help="--seed 生成用例的目标规模（按信源轮转，默认 100）")
     parser.add_argument("--database-url", default="", help="覆盖 DATABASE_URL")
     parser.add_argument("--json", action="store_true", help="JSON 输出")
     return parser.parse_args()
@@ -75,15 +82,15 @@ def _source_text(db, article) -> str:  # noqa: ANN001
     return "\n".join(chunks)
 
 
-def _first_embedding(db, article_id: int) -> list[float] | None:  # noqa: ANN001
+def _article_embeddings(db, article_id: int) -> list[list[float]]:  # noqa: ANN001
     from sqlalchemy import select
 
     from app.db.models import ArticleChunk
 
-    value = db.scalars(
-        select(ArticleChunk.embedding).where(ArticleChunk.article_id == article_id).order_by(ArticleChunk.chunk_index).limit(1)
-    ).first()
-    return list(value) if value is not None else None
+    values = db.scalars(
+        select(ArticleChunk.embedding).where(ArticleChunk.article_id == article_id).order_by(ArticleChunk.chunk_index)
+    ).all()
+    return [list(value) for value in values if value is not None]
 
 
 def _entity_names(db, article_id: int) -> list[str]:  # noqa: ANN001
@@ -128,30 +135,64 @@ def _case_keys(db, task_type: str) -> set[str]:  # noqa: ANN001
     ).all()}
 
 
-def _add_case(db, task_type: str, input_ref: dict[str, Any], expected: dict[str, Any], notes: str, keys: set[str]) -> bool:
+def _add_case(
+    db, task_type: str, input_ref: dict[str, Any], expected: dict[str, Any], notes: str, keys: set[str],
+    *, label_source: str = "baseline",
+) -> bool:  # noqa: ANN001
     from app.db.models import EvalCase
 
     key = json.dumps(input_ref, ensure_ascii=False, sort_keys=True)
     if key in keys:
         return False
-    db.add(EvalCase(task_type=task_type, input_ref=input_ref, expected=expected, notes=notes))
+    db.add(
+        EvalCase(
+            task_type=task_type,
+            input_ref=input_ref,
+            expected=expected,
+            notes=notes,
+            label_source=label_source,
+        )
+    )
     keys.add(key)
     return True
 
 
-def _analyzable_articles(db, limit: int) -> list[Any]:
+def balanced_pick(articles: list[Any], limit: int) -> list[Any]:
+    """按信源轮转挑选文章，避免单一信源占满评估集（TD-10 规模扩充）。"""
+    buckets: dict[int, list[Any]] = {}
+    order: list[int] = []
+    for article in articles:
+        source_id = int(article.source_id)
+        if source_id not in buckets:
+            buckets[source_id] = []
+            order.append(source_id)
+        buckets[source_id].append(article)
+    picked: list[Any] = []
+    while len(picked) < limit and order:
+        for source_id in list(order):
+            if buckets[source_id]:
+                picked.append(buckets[source_id].pop(0))
+                if len(picked) >= limit:
+                    break
+            if not buckets[source_id]:
+                order.remove(source_id)
+    return picked
+
+
+def _analyzable_articles(db, limit: int) -> list[Any]:  # noqa: ANN001
     from sqlalchemy import select
 
     from app.db.models import Article
 
-    return list(
+    rows = list(
         db.scalars(
             select(Article)
             .where(Article.status.in_(("analyzed", "reviewed")), Article.duplicate_of.is_(None))
             .order_by(Article.final_score.desc(), Article.id)
-            .limit(max(1, limit))
+            .limit(max(limit * 8, 200))
         ).all()
     )
+    return balanced_pick(rows, max(1, limit))
 
 
 # ------------------------------------------------------------------------ seed
@@ -211,33 +252,77 @@ def seed(db, limit: int) -> dict[str, int]:  # noqa: ANN001
         )
 
     dedup_keys = _case_keys(db, "dedup")
-    duplicates = [a for a in articles if a.duplicate_of]
+    from sqlalchemy import select
+
+    from app.db.models import Article
+
+    duplicates = list(
+        db.scalars(
+            select(Article)
+            .where(Article.duplicate_of.is_not(None))
+            .order_by(Article.id.desc())
+            .limit(max(1, limit))
+        ).all()
+    )
+    max_pairs_positive = max(1, limit)
     for article in duplicates:
         created["dedup"] += _add_case(
             db,
             "dedup",
-            {"article_a": int(article.duplicate_of), "article_b": article.id},
+            {"article_a": int(article.duplicate_of), "article_b": int(article.id)},
             {"duplicate": True},
-            "正例：L4 已判重（duplicate_of）",
+            "正例：L4 已判重（duplicate_of）；需人工复核后转金标",
             dedup_keys,
         )
+    # 同一事件内被合并的文章也作为近重复正例（有 chunk 向量，可直接用于阈值校准）
+    event_rows = db.execute(
+        select(Article.event_id, Article.id)
+        .where(Article.event_id.is_not(None), Article.duplicate_of.is_(None))
+        .order_by(Article.event_id, Article.id)
+    ).all()
+    grouped: dict[int, list[int]] = {}
+    for event_id, article_id in event_rows:
+        grouped.setdefault(int(event_id), []).append(int(article_id))
+    event_pairs = 0
+    for ids_in_event in grouped.values():
+        if len(ids_in_event) < 2:
+            continue
+        for index, left in enumerate(ids_in_event):
+            for right in ids_in_event[index + 1 :]:
+                if event_pairs >= max_pairs_positive:
+                    break
+                if _add_case(
+                    db,
+                    "dedup",
+                    {"article_a": left, "article_b": right},
+                    {"duplicate": True},
+                    "正例：同一事件归并（近重复代理标签）；需人工复核后转金标",
+                    dedup_keys,
+                ):
+                    event_pairs += 1
+                    created["dedup"] += 1
+            if event_pairs >= max_pairs_positive:
+                break
+        if event_pairs >= max_pairs_positive:
+            break
     ids = [int(article.id) for article in articles]
     pair_count = 0
+    max_pairs = max(1, limit)
     for index, left in enumerate(ids):
         for right in ids[index + 1 :]:
-            if pair_count >= max(1, limit):
+            if pair_count >= max_pairs:
                 break
             if _add_case(
                 db,
                 "dedup",
                 {"article_a": left, "article_b": right},
                 {"duplicate": False},
-                "负例：不同文章（同批未判重）",
+                "负例：不同文章（同批未判重）；需人工复核后转金标",
                 dedup_keys,
             ):
                 pair_count += 1
                 created["dedup"] += 1
-        if pair_count >= max(1, limit):
+        if pair_count >= max_pairs:
             break
 
     importance_keys = _case_keys(db, "importance_rank")
@@ -638,13 +723,16 @@ def run_importance_rank(db, settings, limit: int, judge: bool, client=None) -> d
     }
 
 
-def compare_batches(db, *, threshold: float = 0.05) -> dict[str, Any]:  # noqa: ANN001
-    """按 (model_version, prompt_version) 分批，对比各任务最近两个批次的平均分。"""
+def compare_batches(db, *, threshold: float = 0.05, label_source: str | None = None) -> dict[str, Any]:  # noqa: ANN001
+    """按 (model_version, prompt_version) 分批，对比各任务最近两个批次的平均分。
+
+    label_source 非空时只对比该标注来源（如 human 金标）；为空表示全部用例。
+    """
     from sqlalchemy import func, select
 
     from app.db.models import EvalCase, EvalResult
 
-    grouped = db.execute(
+    stmt = (
         select(
             EvalCase.task_type,
             EvalResult.model_version,
@@ -656,7 +744,10 @@ def compare_batches(db, *, threshold: float = 0.05) -> dict[str, Any]:  # noqa: 
         .join(EvalResult, EvalResult.eval_case_id == EvalCase.id)
         .group_by(EvalCase.task_type, EvalResult.model_version, EvalResult.prompt_version)
         .order_by(func.max(EvalResult.id))
-    ).all()
+    )
+    if label_source:
+        stmt = stmt.where(EvalCase.label_source == label_source)
+    grouped = db.execute(stmt).all()
     by_task: dict[str, list[dict[str, Any]]] = {}
     for task_type, model_version, prompt_version, avg_score, count, last_id in grouped:
         by_task.setdefault(str(task_type), []).append(
@@ -681,12 +772,28 @@ def compare_batches(db, *, threshold: float = 0.05) -> dict[str, Any]:  # noqa: 
             "latest": latest,
             "delta": delta,
             "regressed": delta < -abs(threshold),
+            "label_source": label_source or "all",
         }
     return report
 
 
+def resolve_label_source(db, requested: str) -> str | None:  # noqa: ANN001
+    """auto：存在人工金标时只用金标对比（更严格），否则退回全部（含 baseline）。"""
+    from sqlalchemy import func, select
+
+    from app.db.models import EvalCase
+
+    if requested in ("human", "baseline"):
+        return requested
+    if requested == "all":
+        return None
+    human_cases = db.scalar(select(func.count()).select_from(EvalCase).where(EvalCase.label_source == "human")) or 0
+    return "human" if int(human_cases) > 0 else None
+
+
 def run_dedup(db, settings, limit: int) -> dict[str, Any]:  # noqa: ANN001
-    from app.services.evaluation import cosine_similarity, dedup_metrics
+    from app.pipeline.dedup import multi_chunk_similarity
+    from app.services.evaluation import dedup_metrics
 
     predictions: list[bool] = []
     labels: list[bool] = []
@@ -695,12 +802,12 @@ def run_dedup(db, settings, limit: int) -> dict[str, Any]:  # noqa: ANN001
         ref = case.input_ref or {}
         left, right = int(ref.get("article_a") or 0), int(ref.get("article_b") or 0)
         label = bool((case.expected or {}).get("duplicate"))
-        left_vec, right_vec = _first_embedding(db, left), _first_embedding(db, right)
-        if left_vec is None or right_vec is None:
+        left_vectors, right_vectors = _article_embeddings(db, left), _article_embeddings(db, right)
+        if not left_vectors or not right_vectors:
             rows.append({"case_id": case.id, "pair": [left, right], "error": "缺少 chunk 向量"})
             continue
-        similarity = cosine_similarity(left_vec, right_vec)
-        predicted = similarity >= settings.l4_duplicate_threshold
+        similarity = multi_chunk_similarity(left_vectors, right_vectors)
+        predicted = float(similarity["similarity"]) >= settings.l4_duplicate_threshold
         predictions.append(predicted)
         labels.append(label)
         rows.append(
@@ -708,7 +815,10 @@ def run_dedup(db, settings, limit: int) -> dict[str, Any]:  # noqa: ANN001
                 "case_id": case.id,
                 "pair": [left, right],
                 "label": label,
-                "similarity": round(similarity, 4),
+                "similarity": similarity["similarity"],
+                "max_chunk_similarity": similarity["max_chunk_similarity"],
+                "centroid_similarity": similarity["centroid_similarity"],
+                "chunks": [len(left_vectors), len(right_vectors)],
                 "predicted": predicted,
                 "hit": predicted == label,
             }
@@ -718,7 +828,7 @@ def run_dedup(db, settings, limit: int) -> dict[str, Any]:  # noqa: ANN001
             case,
             model_version=settings.embedding_model,
             prompt_version=None,
-            actual={"similarity": round(similarity, 4), "predicted": predicted, "label": label},
+            actual={**similarity, "predicted": predicted, "label": label},
             score=1.0 if predicted == label else 0.0,
         )
     db.commit()
@@ -752,11 +862,20 @@ def main() -> int:
             if args.compare:
                 from app.services.evaluation import regression_gate
 
-                report = compare_batches(db, threshold=args.max_regression)
+                label_source = resolve_label_source(db, args.label_source)
+                report = compare_batches(db, threshold=args.max_regression, label_source=label_source)
                 gate = regression_gate(report, threshold=args.max_regression)
+                scope = label_source or "all"
                 if args.json:
-                    print(json.dumps({"compare": report, "gate": gate}, ensure_ascii=False, indent=2))
+                    print(
+                        json.dumps(
+                            {"compare": report, "gate": gate, "label_source": scope},
+                            ensure_ascii=False,
+                            indent=2,
+                        )
+                    )
                 else:
+                    print(f"标注来源：{scope}（auto 优先人工金标 human，无金标时用全部用例）")
                     for task_type, item in report.items():
                         if item.get("status") == "insufficient_batches":
                             print(f"[{task_type}] 批次不足，无法对比")
@@ -779,9 +898,11 @@ def main() -> int:
                     return 2
                 return 0
             if args.seed:
-                created = seed(db, args.limit)
+                created = seed(db, max(1, int(args.seed_limit or args.limit)))
                 print(
-                    "已生成评测用例：" + "，".join(f"{task}={count}" for task, count in created.items()),
+                    "已生成评测用例（label_source=baseline：可做批次回归，不能对外宣称准确率；"
+                    "人工复核后用 scripts/eval_labels.py --promote 提升为 human 金标）："
+                    + "，".join(f"{task}={count}" for task, count in created.items()),
                 )
             runners = {
                 "qa": lambda: run_qa(db, settings, args.limit, max(1, min(args.top_k, 20))),

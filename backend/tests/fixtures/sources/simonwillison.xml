@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Simon Willison's Weblog</title>
+  <link href="https://simonwillison.net/"/>
+  <updated>2026-12-16T10:00:00+00:00</updated>
+  <entry>
+    <title>Notes on running local embedding models</title>
+    <link href="https://simonwillison.net/2026/Dec/16/local-embeddings/"/>
+    <updated>2026-12-16T10:00:00+00:00</updated>
+    <author><name>Simon Willison</name></author>
+    <content type="html">&lt;p&gt;A short write-up of embedding model trade-offs on CPU.&lt;/p&gt;</content>
+  </entry>
+  <entry>
+    <title>Weeknotes: agents, evals and a small CLI</title>
+    <link href="https://simonwillison.net/2026/Dec/14/weeknotes/"/>
+    <updated>2026-12-14T09:00:00+00:00</updated>
+    <author><name>Simon Willison</name></author>
+    <content type="html">&lt;p&gt;What I built and learned this week.&lt;/p&gt;</content>
+  </entry>
+</feed>

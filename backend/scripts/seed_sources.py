@@ -183,7 +183,14 @@ MVP_SOURCES: list[dict] = [
         "source_weight": 1.0,
         "fetch_interval_minutes": 720,
         "store_full_text": False,
-        "config": {"note": "sources.md 标注 html / github_api"},
+        "config": {
+            "note": "sources.md 标注 html / github_api",
+            "selectors": {
+                "article_links": "article h2 a[href] || .Box-row h2 a[href]",
+                "link_include": r"^/[^/]+/[^/]+/?$",
+                "link_exclude": r"/(topics|login|signup|sponsors|features|collections|marketplace)/",
+            },
+        },
     },
     # ---- T2 权威媒体 ----
     {
@@ -198,7 +205,15 @@ MVP_SOURCES: list[dict] = [
         "source_weight": 0.7,
         "fetch_interval_minutes": 60,
         "store_full_text": False,
-        "config": {},
+        "config": {
+            "selectors": {
+                "article_links": "a[href*='/articles/']",
+                "link_include": r"^/articles/[0-9a-zA-Z_-]+",
+                "render": "auto",
+                "render_wait": "article, .article-content",
+            },
+            "note": "静态 HTML 为 JS 壳页：render=auto 时用 Playwright；浏览器缺失降级 HTTP 并由健康检查告警",
+        },
     },
     {
         "key": "qbitai",
@@ -275,7 +290,17 @@ POLICY_SOURCES: list[dict] = [
         "source_weight": 1.0,
         "fetch_interval_minutes": 720,
         "store_full_text": False,
-        "config": {"category_hint": "policy", "region": "EU"},
+        "config": {
+            "category_hint": "policy",
+            "region": "EU",
+            "selectors": {
+                "article_links": "main a[href] || article a[href]",
+                "link_include": r"^/(the-act|news|resources|analysis)/",
+                "link_exclude": r"^/(the-act/?$|news/?$|resources/?$)",
+                "render": "auto",
+            },
+            "pagination": {"mode": "query", "param": "paged", "start": 1, "max_pages": 2},
+        },
     },
     {
         "key": "nist_ai",
@@ -289,7 +314,16 @@ POLICY_SOURCES: list[dict] = [
         "source_weight": 1.0,
         "fetch_interval_minutes": 720,
         "store_full_text": False,
-        "config": {"category_hint": "policy", "region": "US"},
+        "config": {
+            "category_hint": "policy",
+            "region": "US",
+            "selectors": {
+                "article_links": "a[href^='/news-events/news/'] || a[href*='/news-events/']",
+                "link_include": r"^/news-events/(news|updates|media-advisories)/",
+                "title_strip": r"\s*\|\s*NIST\s*$",
+            },
+            "pagination": {"mode": "query", "param": "page", "start": 1, "max_pages": 2},
+        },
     },
     {
         "key": "cac_gov_cn",
@@ -303,7 +337,19 @@ POLICY_SOURCES: list[dict] = [
         "source_weight": 1.0,
         "fetch_interval_minutes": 720,
         "store_full_text": False,
-        "config": {"category_hint": "policy", "region": "CN"},
+        "config": {
+            "category_hint": "policy",
+            "region": "CN",
+            "selectors": {
+                "article_links": "a[href$='.htm']",
+                "link_include": r"^/\d{4}-\d{2}/\d{2}/c_\d+\.htm$",
+                "title": ".article-title || .title || h1",
+                "content": ".article || .content || #content || article",
+                "title_strip": r"\s*[-_—]\s*(国家互联网信息办公室|中国网信网)\s*$",
+                "min_content_chars": 150,
+            },
+            "pagination": {"mode": "path", "pattern": "index_{page}.htm", "start": 1, "max_pages": 2},
+        },
     },
 ]
 

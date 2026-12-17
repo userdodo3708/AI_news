@@ -477,13 +477,13 @@ class AnalystAgent:
         embed_latency = int((time.perf_counter() - embed_started) * 1000)
         dim = len(vectors[0]) if vectors else 0
 
-        # 4) L4 向量相似度去重（余弦相似度 ≥ 阈值 → duplicate_of，不写入 chunks / 不进入知识沉淀）
-        duplicate_of = self._find_vector_duplicate(db, vectors[0])
+        # 4) L4 向量相似度去重（多 chunk 最大相似度 ≥ 阈值 → duplicate_of，不写入 chunks / 不进入知识沉淀）
+        duplicate_of, l4_audit = self._find_vector_duplicate(db, vectors)
         if duplicate_of is not None:
             record_step(
                 db, ctx.run_id, agent_name="analyst", tool_name="embed_chunks",
                 input={"raw_document_id": doc.id, "chunks": len(chunks)},
-                output={"dim": dim, "model": settings.embedding_model, "duplicate_of": duplicate_of},
+                output={"dim": dim, "model": settings.embedding_model, "duplicate_of": duplicate_of, "l4": l4_audit},
                 latency_ms=embed_latency, status="ok",
             )
             ctx.step_no += 1
@@ -510,7 +510,7 @@ class AnalystAgent:
         record_step(
             db, ctx.run_id, agent_name="analyst", tool_name="embed_chunks",
             input={"raw_document_id": doc.id, "chunks": len(chunks)},
-            output={"dim": dim, "model": settings.embedding_model, "duplicate_of": None},
+            output={"dim": dim, "model": settings.embedding_model, "duplicate_of": None, "l4": l4_audit},
             latency_ms=embed_latency, status="ok",
         )
         ctx.step_no += 1
@@ -649,23 +649,50 @@ class AnalystAgent:
             analyzed_at=now,
         )
 
-    def _find_vector_duplicate(self, db: Session, vec: list[float]) -> int | None:
-        """L4：与已有 chunk 向量余弦相似度 ≥ 阈值（1 - cosine_distance）判为重复。"""
-        literal = _vec_literal(vec)
-        row = db.execute(
-            text(
-                "SELECT article_id, 1 - (embedding <=> CAST(:v AS vector)) AS sim "
-                "FROM article_chunks "
-                "WHERE embedding IS NOT NULL AND (embedding_model = :m OR embedding_model IS NULL) "
-                "ORDER BY embedding <=> CAST(:v AS vector) LIMIT 1"
-            ),
-            {"v": literal, "m": self.settings.embedding_model},
-        ).first()
-        if row is None:
-            return None
-        if float(row.sim) >= float(self.settings.l4_duplicate_threshold):
-            return int(row.article_id)
-        return None
+    def _find_vector_duplicate(self, db: Session, vectors: list[list[float]]) -> tuple[int | None, dict[str, Any]]:
+        """L4：多 chunk 最大余弦相似度 ≥ 阈值判重（TD-D01），返回 (已存在文章 id, 审计信息)。
+
+        逐 chunk 做最近邻检索（上限 `l4_max_chunks`），取所有 chunk 的最高相似度；
+        相比只看首 chunk，长文/首段模板化时漏判明显减少。审计信息写入 agent_steps。
+        """
+        threshold = float(self.settings.l4_duplicate_threshold)
+        candidates = [vec for vec in vectors if vec][: max(1, int(self.settings.l4_max_chunks))]
+        audit: dict[str, Any] = {
+            "strategy": "multi_chunk_max",
+            "chunks_compared": len(candidates),
+            "threshold": threshold,
+            "best_similarity": None,
+            "best_chunk_index": None,
+            "matched": False,
+        }
+        if not candidates:
+            return None, audit
+        best: tuple[int, float, int] | None = None
+        for index, vec in enumerate(candidates):
+            row = db.execute(
+                text(
+                    "SELECT article_id, 1 - (embedding <=> CAST(:v AS vector)) AS sim "
+                    "FROM article_chunks "
+                    "WHERE embedding IS NOT NULL AND (embedding_model = :m OR embedding_model IS NULL) "
+                    "ORDER BY embedding <=> CAST(:v AS vector) LIMIT 1"
+                ),
+                {"v": _vec_literal(vec), "m": self.settings.embedding_model},
+            ).first()
+            if row is None:
+                continue
+            similarity = float(row.sim)
+            if best is None or similarity > best[1]:
+                best = (int(row.article_id), similarity, index)
+        if best is None:
+            return None, audit
+        audit.update(
+            {
+                "best_similarity": round(best[1], 4),
+                "best_chunk_index": best[2],
+                "matched": best[1] >= threshold,
+            }
+        )
+        return (best[0] if audit["matched"] else None), audit
 
     def _resolve_entity(
         self, db: Session, name: str, canonical_name: str, entity_type: str, now: datetime

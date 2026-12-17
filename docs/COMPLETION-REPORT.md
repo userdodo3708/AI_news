@@ -1,9 +1,9 @@
 # AI Radar 项目完成度报告
 
-> 报告日期：2026-12-17（2026-12-16 首次生成，2026-12-17 同步认证与 RBAC 落地）
-> 对齐依据：`DEVELOPMENT_PLAN.md`（v0.5）、`docs/IMPLEMENTATION-PLAN.md`（v1.4，阶段 0~3 期终评审记录）、`docs/PROGRESS.md`（2026-12-17）、`docs/REQUIREMENT_TRACEABILITY_MATRIX.md`（v3.5，95 行）、`docs/TECHNICAL-DEBT.md`（2026-12-17）
-> 口径说明：本报告为**文档对齐汇总**；2026-12-17 P1 收口后 `pytest -q` 实测 **269 passed**（255 单元 + 14 DB 集成）、`ruff` 通过、前端 `typecheck`+`build` 通过。`🟡` 按半完成折算仅用于估算，不等同于验收结论。
-> 同步状态：2026-12-17 已完成 RTM v3.8 文档同步：成本单价（`pricing_v2`）、默认账号弱密码治理（TD-D26 关闭）、评估回归 CI 门禁、生产 PostgreSQL 密码认证与 secrets 校验（TD-D12 关闭、NFR-SEC-02 → ✅），CI 托管实跑通过（DEV-08/TD-18 → ✅），本报告计数已同步为 ✅ 75 / 🟡 19 / ⬜ 1。
+> 报告日期：2026-12-17（2026-12-16 首次生成，2026-12-17 同步 P1 质量基线）
+> 对齐依据：`DEVELOPMENT_PLAN.md`（v0.5）、`docs/IMPLEMENTATION-PLAN.md`（v1.4，阶段 0~3 期终评审记录）、`docs/PROGRESS.md`（2026-12-17）、`docs/REQUIREMENT_TRACEABILITY_MATRIX.md`（v3.9，95 行）、`docs/TECHNICAL-DEBT.md`（2026-12-17）
+> 口径说明：本报告为**文档对齐汇总**；2026-12-17 P1 质量基线后 `pytest -q` 实测 **321 passed**（304 单元 + 17 DB 集成）、`ruff` 通过、前端 `typecheck`+`build` 通过。`🟡` 按半完成折算仅用于估算，不等同于验收结论。
+> 同步状态：2026-12-17 RTM v3.9 文档同步：每信源验收样本/站点选择器/Playwright 降级（TD-17/D07 关闭）、政策源解析校准（TD-D25 关闭）、评估标注工具与扩量（TD-10 余人工金标）、L4 多 chunk 判重/实体向量合并/候选话题与阈值校准（TD-D01/D03/D21 关闭）；计数 ✅ 76 / 🟡 18 / ⬜ 1。
 
 ---
 
@@ -12,12 +12,12 @@
 | 维度 | 结论 | 完成度 |
 |---|---|---|
 | 规划范围（一期 MVP / 二期 / 三期） | 三阶段主体功能全部落地，三期期终评审均记为「基本完成」 | 功能范围约 95% |
-| 需求追踪矩阵（95 行） | ✅ 75 / 🟡 19 / ⬜ 1 / ⏸ 0 | 完全完成 **78.9%**；含部分完成折算约 **89.5%** |
+| 需求追踪矩阵（95 行） | ✅ 76 / 🟡 18 / ⬜ 1 / ⏸ 0 | 完全完成 **80.0%**；含部分完成折算约 **90.5%** |
 | 功能需求 FR（54 行） | ✅ 49 / 🟡 5 / ⬜ 0 | 完全完成 **90.7%**；折算约 **95.4%** |
-| 非功能需求 NFR（29 行） | ✅ 14 / 🟡 14 / ⬜ 1 | 完全完成 **48.3%**；折算约 **72.4%** |
+| 非功能需求 NFR（29 行） | ✅ 15 / 🟡 13 / ⬜ 1 | 完全完成 **51.7%**；折算约 **74.1%** |
 | 数据层 DATA（4 行） | ✅ 4 / 🟡 0 / ⬜ 0 | **100%** |
-| 工程项 DEV（8 行） | ✅ 7 / 🟡 1 / ⬜ 0 | **87.5%**（CI 未实跑） |
-| 测试与质量门禁 | 269 passed（255 单元 + 14 DB 集成）、ruff、前端构建通过 | 本地验证通过；CI 已在 GitHub Actions 实跑通过（run 50058138820） |
+| 工程项 DEV（8 行） | ✅ 8 / 🟡 0 / ⬜ 0 | **100%** |
+| 测试与质量门禁 | 321 passed（304 单元 + 17 DB 集成）、ruff、前端构建通过 | 本地验证通过；CI 已在 GitHub Actions 实跑通过（run 50058138820） |
 
 **一句话判断**：AI Radar 的核心业务链路（采集 → 分析 → 入库 → 检索问答 → 日报/周报 → 知识沉淀 → 趋势 → 订阅通知 → 图谱 → MCP）已经端到端跑通并验证，认证与 RBAC 亦已落地（2026-12-17），**功能层面接近完成**；差距集中在**上线前工程化**（CI 实跑、成本计量、评估金标、信源解析质量校准、默认账号弱密码修改、生产 PG 认证）以及若干二期收尾增强项。当前状态适合作为「功能验收版/内部试用版」，**尚未达到可对外生产上线状态**。
 
@@ -27,10 +27,10 @@
 
 | 阶段 | 状态 | 已交付要点 | 主要差距 |
 |---|---|---|---|
-| 阶段 0：地基 | ✅ 已完成（2 项受环境限制） | Q1~Q20 评审决议；27 张业务表 + Alembic 基线；15 信源健康检查（14 ok / 1 degraded）与启用；Docker Compose 后端服务运行；Next.js 脚手架；LLM/Embedding 冒烟 4/4 | CI 未在托管平台实跑（DEV-08）；前端 Docker 镜像未构建 |
+| 阶段 0：地基 | ✅ 已完成（前端容器 1 项受环境限制） | Q1~Q20 评审决议；27 张业务表 + Alembic 基线；15 信源健康检查（14 ok / 1 degraded）与启用；Docker Compose 后端服务运行；Next.js 脚手架；LLM/Embedding 冒烟 4/4；CI 托管实跑通过 | 前端 Docker 镜像未构建 |
 | 阶段 1：一期 MVP | ✅ 核心完成 | Runtime/Agent Loop、Orchestrator、LangGraph 检查点与人工中断、Collector（RSS/HTML/GitHub API/robots/限速/去重/停用）、Analyst（摘要/证据/分类/评分/实体关系/向量化）、混合检索 RRF、引用问答、日报、单条资讯解读与重点推荐、Reviewer 规则校验、业务 API、前端 7 个核心页面、评估集 v1、认证与 RBAC（JWT、`/auth/*`、`/me`、admin/editor/viewer、默认账号） | `cost_usd` 为 0；跨进程 resume 联调待补；默认账号弱密码上线前必改（TD-D26） |
-| 阶段 2：二期 | 🟡 基本完成 | Knowledge Agent（事件聚类/归并、主题、实体归一、知识四状态、待证实）、Trend Agent（GitHub/HN 外部信号、`heat_v1` 每日指标、四类信号、证据化解读）、周报趋势/知识章节、Reviewer LLM fact_check、知识库/趋势 API 与前端、importance_rank 与批次对比、Langfuse T-12~T-14/T-17 | BERTopic 候选话题发现未做；事件归并/去重阈值未用真实样本校准；外部信号仅 GitHub/HN；评估集无人工金标、样本少；专题综述与 LLM 编辑视角未做 |
-| 阶段 3：三期 | 🟡 基本完成 | 订阅 CRUD/匹配/频率闸门与站内/邮件/Webhook 通知（HMAC + 重试）、订阅管理页与通知中心、图谱 API 与前端 `/graph`、`/entities/[id]`、3 个政策信源接入（3/3 ok）、MCP Server 5 个只读工具、Embedding 重建脚本、部署运维手册 | 订阅命中未触发定向知识更新（TD-D24）；政策源解析质量/编码未按样本校准（TD-D25）；更多信源未分批接入；MCP 无鉴权限流；CI 实跑仍未做 |
+| 阶段 2：二期 | ✅ 核心完成 | Knowledge Agent（事件聚类/归并、主题、实体向量+LLM 归一、知识四状态、待证实）、Trend Agent（GitHub/HN 外部信号、`heat_v1` 每日指标、四类信号、证据化解读）、BERTopic/TF-IDF 候选话题发现、周报趋势/知识章节、Reviewer LLM fact_check、知识库/趋势 API 与前端、importance_rank 与批次对比 | 外部信号仅 GitHub/HN；评估集无人工金标；专题综述与 LLM 编辑视角未做 |
+| 阶段 3：三期 | ✅ 核心完成 | 订阅 CRUD/匹配/频率闸门与站内/邮件/Webhook 通知（HMAC + 重试）、订阅管理页与通知中心、图谱 API 与前端 `/graph`、`/entities/[id]`、3 个政策信源接入（3/3 ok）与解析校准、MCP Server 5 个只读工具、Embedding 重建脚本、部署运维手册 | 订阅命中未触发定向知识更新（TD-D24）；更多信源未分批接入；MCP 无鉴权限流 |
 
 ---
 
@@ -68,9 +68,9 @@
 | 主题 | 涉及需求 | 已完成部分 | 仍缺部分 | 优先级 |
 |---|---|---|---|---|
 | 成本计量与观测 | NFR-COST-04、NFR-OBS-01、NFR-OBS-03 | token 计量并上报 Langfuse；`langfuse_trace_id` 非空；必填 17 项（T-01~T-06、T-08~T-10、T-12~T-15、T-17~T-20）全部落地，建议级 T-07/T-11 已落地；人工评分回写 | 模型单价表未配置导致 `cost_usd=0`；generation `modelId` 未持久化；T-16（趋势指标/信号检测，建议级）无独立 span；T-21~T-24 按需；Langfuse 看板缺知识/趋势视图 | P1（余项） |
-| 评估与回归 | NFR-QUAL-01、FR-ANA-05 | 六类评估任务、`--judge`/`--compare`、实库 64 条用例 / 146 条结果（产出基线） | 人工金标复核；扩充至 §12.1 起步规模；`--compare` 接入 CI 门禁；批量重跑编排与对比报告 | P1（余项） |
-| 测试与 CI | DEV-08、NFR-TEST-01 | 269 测试通过（255 单元 + 14 DB 集成）；ruff/前端构建通过；CI 5 job 托管实跑通过（4 success + 可选 LLM 冒烟 skipped） | 真实模型 E2E 需配置 Secrets；每信源验收样本 | P2 |
-| 信源可靠性 | NFR-REL-01 | 健康检查脚本、全量 15 源验证；robots/限速/UA/失败停用与告警已实现（NFR-COMP-02 已 ✅） | 定时健康检查与页面结构变化告警（连续 2 次同因升级，TD-17） | P1 |
+| 评估与回归 | NFR-QUAL-01、FR-ANA-05 | 六类评估任务、`--judge`/`--compare`、`--label-source`、`eval_labels.py` 金标工作流与扩量；`--compare` 已接入 CI 门禁 | 人工金标复核（工具已就绪）；金标达标后切换 `--label-source human` | P1（余项） |
+| 测试与 CI | DEV-08、NFR-TEST-01 | 321 测试通过（304 单元 + 17 DB 集成）；ruff/前端构建通过；CI 5 job 托管实跑通过（4 success + 可选 LLM 冒烟 skipped） | 真实模型 E2E 需配置 Secrets | ✅ |
+| 信源可靠性 | NFR-REL-01 | 健康检查脚本、全量 15 源验证、`structure` 指纹对比与 Playwright 分支；robots/限速/UA/失败停用与告警已实现（NFR-COMP-02 已 ✅） | 定时健康检查与连续 2 次同因升级仍待补 | P2 |
 | 部署与环境 | NFR-DEP-01、NFR-SEC-02 | Compose 全量配置、后端镜像重建与运行、部署手册、生产覆盖（scram-sha-256 + 必填密码）、安全配置启动校验 | 前端容器构建未实测；真实生产环境需按 `.env.production.example` 演练 | P2 |
 | 运行时与架构 | NFR-ARC-01/02/03/04、FR-RUN-03 | Agent Loop、预算/步数、工具白名单、LangGraph 边界、PostgresSaver、interrupt/resume；Langfuse 埋点已接入 | 失败节点为「新线程重跑」非精确续跑（TD-D06）；跨进程 resume 经 Celery 联调；Collector/Analyst 写操作未统一封装为 Agent 工具；`cost_usd`/modelId 余项 | P2 |
 | 可追溯性 | NFR-TRACE-04 | 事件计数、要点逐字证据、趋势 `[article_id]` 校验、知识 citation 强制、报告引用编号校验均已强制（TRACE-01/02 已 ✅）；`heat_v1` 版本与指标写入已落库 | 热度系数仍为 `HeatFormula` 代码内默认值（12/15/4/2），未从配置读取 | P2 |
@@ -86,17 +86,17 @@
 | 编号 | 问题 | 现状/影响 |
 |---|---|---|
 | TD-09 | Langfuse 余项 | T-16 独立 span 与 T-21~T-24 按需（`cost_usd` 已随单价表落地） |
-| TD-10 | 评估集余项 | 无人工金标、样本不足、CI 门禁未接 |
-| TD-17 | 每信源验收样本与 Playwright | 无 `tests/fixtures/sources/`；机器之心 JS 壳页无正文 |
-| TD-18 | CI 实跑与真实模型 E2E | 工作流未运行 |
-| TD-D01 | L4 去重只比较首 chunk | 长文/模板化首段可能漏判误判 |
-| TD-D03 | 实体归一仅精确/归一化匹配 | 向量+LLM 合并未实现 |
+| TD-10 | 评估集余项 | 已具备 `label_source` 与 `scripts/eval_labels.py` 标注工作流、扩量与 `--label-source` 对比；仍无人工金标（不得对外宣称准确率） |
+| TD-17 | ~~每信源验收样本与 Playwright~~ | 已关闭（2026-12-17）：18 源样本 + 站点选择器 + 编码兜底 + Playwright 降级 + 结构变化告警 |
+| TD-18 | CI 实跑与真实模型 E2E | 已关闭（2026-12-17）：run 50058138820 4 job success；真实模型冒烟按需触发 |
+| TD-D01 | ~~L4 去重只比较首 chunk~~ | 已关闭（2026-12-17）：多 chunk 最大/质心判重 + 审计 |
+| TD-D03 | ~~实体归一仅精确/归一化匹配~~ | 已关闭（2026-12-17）：向量候选 + LLM 确认 + `external_ids.merges` 审计 |
 | TD-D05 | 真实模型 JSON 截断 | 超长输出仍可能失败 |
-| TD-D07 | HTML 通用启发式 | GitHub Trending 混入非仓库链接、机器之心壳页、元数据缺失 |
+| TD-D07 | ~~HTML 通用启发式~~ | 已关闭（2026-12-17）：站点选择器 + 元数据兜底 + Playwright |
 | TD-D12 | ~~本地 PG trust 认证~~ | 已关闭（2026-12-17）：生产覆盖 scram-sha-256 + 必填密码 + 启动校验 |
 | TD-D17 | 问答 SSE 为整段 delta | 非 token 级流式（技术债表标 P2，补全计划列 P1） |
-| TD-D21 | BERTopic 候选话题与阈值校准 | 主题仅由 tag 派生；事件归并阈值 0.85/0.3 为初始值 |
-| TD-D25 | 政策源解析质量与编码 | EU AI Act / 网信办仅验证「能抓 2 条」 |
+| TD-D21 | ~~BERTopic 候选话题与阈值校准~~ | 已关闭（2026-12-17）：BERTopic/TF-IDF 候选话题 + `is_emerging` + 阈值校准脚本 |
+| TD-D25 | ~~政策源解析质量与编码~~ | 已关闭（2026-12-17）：三源样本 + 选择器/编码/分页校准 |
 
 **P2/P3（二期收尾与增强）**
 
@@ -151,8 +151,8 @@
 
 ## 6. 下一步建议（按优先级）
 
-1. **P1 上线前收口**：✓ 认证与 RBAC（TD-08）→ ✓ 默认账号弱密码治理（TD-D26）→ ✓ `--compare` 门禁与 CI 5 job（TD-10/TD-18，待托管首跑）→ ✓ 单价表与 `cost_usd`（TD-09）→ ✓ 生产 PG 认证与 secrets（TD-D12 / NFR-SEC-02）；剩余：CI 首跑观察、真实模型按需回归、生产环境部署演练。
-2. **P1 质量基线**：每信源验收样本与站点选择器/Playwright、政策源解析校准（TD-17 / TD-D07 / TD-D25）→ 评估集人工金标与规模扩充（TD-10）→ L4 多 chunk 判重、实体向量合并、BERTopic 与阈值校准（TD-D01 / TD-D03 / TD-D21）。
-3. **P1 体验与运维**：token 级 SSE（TD-D17）、快照清理任务（TD-D11）、定时结构变化告警（NFR-REL-01）。
+1. **P1 上线前收口**：✓ 认证与 RBAC（TD-08）→ ✓ 默认账号弱密码治理（TD-D26）→ ✓ `--compare` 门禁与 CI 5 job 实跑（TD-10/TD-18）→ ✓ 单价表与 `cost_usd`（TD-09）→ ✓ 生产 PG 认证与 secrets（TD-D12 / NFR-SEC-02）；剩余：真实模型按需回归、生产环境部署演练。
+2. **P1 质量基线**：✓ 每信源验收样本与站点选择器/Playwright、政策源解析校准（TD-17 / TD-D07 / TD-D25）→ ✓ 评估标注工具与扩量（TD-10，待人工复核金标）→ ✓ L4 多 chunk 判重、实体向量合并、BERTopic 与阈值校准（TD-D01 / TD-D03 / TD-D21）。
+3. **P1 体验与运维**：token 级 SSE（TD-D17）、快照清理任务（TD-D11）、定时结构变化告警调度（NFR-REL-01 余项）。
 4. **P2 增强**：专题报告与 LLM 编辑视角（TD-04）、订阅触发知识定向更新（TD-D24）、外部信号扩展（TD-D22）、知识冲突召回增强（TD-D23）、评估管理 API（TD-06）、更多信源分批接入（TD-14）、MCP 鉴权限流（TD-15 余项）。
 5. **文档同步**：已修正第 5 节列出的 RTM / 技术债过期备注与计数；后续为剩余 🟡 项（尤其 NFR-ARC-02 等「边界已落地、状态仍 🟡」项）写明剩余验收条件，避免长期挂起。

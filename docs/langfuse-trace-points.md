@@ -164,4 +164,15 @@
 | T-20 人工审核回写 | ✅ 已实现（待真实样本验证） | `app/api/v1/reviews.py::_trace_human_review`（`human_review.submitted` event + `human_faithfulness`/`human_citation_accuracy` score，pass=1.0/needs_revision=0.5/fail=0.0） |
 | T-21~T-24（建议/可选） | ⬜ 按需 | 通知投递 / Celery 任务装饰器 / 评估回归 / 外部信号采集后续按需实现 |
 
-已知待完善：`cost_usd` 仍为 0（模型单价表未配置）；generation 的 `modelId` 字段未持久化（model 已在 metadata 记录）；T-08~T-11 的真实模型端到端联调待复核（Embedding 已于 2026-12-16 恢复为本地 ONNX `D:/models/bge-m3`，不再依赖本机 Ollama）；T-12~T-14、T-16、T-17 已在 2026-12-16 随 Knowledge/Trend 落地。
+已知待完善：generation 的 `modelId` 字段未持久化（model 已在 metadata 记录）；T-08~T-11 的真实模型端到端联调待复核（Embedding 已于 2026-12-16 恢复为本地 ONNX `D:/models/bge-m3`，不再依赖本机 Ollama）；T-12~T-14、T-16、T-17 已在 2026-12-16 随 Knowledge/Trend 落地；`cost_usd` 已按单价表归集（2026-12-17）。
+
+## 七、待审核新增埋点（2026-12-17，P1 质量基线）
+
+> 按 `CLAUDE.md`【项目约束】「先列出符合 Langfuse 评估的轨迹位置信息进行人工审核，符合条件后并入项目规范」，以下为 P1 质量基线新增的候选埋点，**尚未并入正式 T 编号规范**；当前实现已上报，仅用于开发观测。
+
+| 候选编号 | 位置 | 类型 | 触发 | 关键字段（已脱敏/截断） | 评估用途 | 状态 |
+|---|---|---|---|---|---|---|
+| C-01 | `knowledge.entity_merge` | span | 实体归一（含向量候选合并）完成时 | run_id、merged、vector_similarity、auto_similarity、llm_confirm、prompt_version | 监控实体合并数量/方式与阈值；异常合并审计 | ⏸ 待人工审核 |
+| C-02 | `knowledge.topic_discover` | span | `knowledge.discover_topics` 完成时 | run_id、backend（bertopic/tfidf）、threshold、min_size、emerging 数 | 监控候选话题质量与 BERTopic 回退频率 | ⏸ 待人工审核 |
+
+审核通过后：并入 §二 正式规范、分配 T-编号，并同步 `DEVELOPMENT_PLAN.md` §6.9 与 RTM `NFR-OBS-03`。

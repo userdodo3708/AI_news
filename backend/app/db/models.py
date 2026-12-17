@@ -18,6 +18,7 @@ from sqlalchemy import (
     CheckConstraint,
     Date,
     ForeignKey,
+    Index,
     Integer,
     Numeric,
     SmallInteger,
@@ -683,12 +684,17 @@ class EvalCase(Base):
             "task_type IN ('summary','classification','entity_extraction','importance_rank','dedup','qa')",
             name="eval_task_type_valid",
         ),
+        CheckConstraint("label_source IN ('human','baseline','model')", name="eval_label_source_valid"),
+        Index("idx_eval_cases_task_label", "task_type", "label_source"),
     )
 
     id: Mapped[int] = _pk()
     task_type: Mapped[str] = mapped_column(Text, nullable=False)
     input_ref: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
     expected: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    label_source: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("'baseline'"))
+    labeled_by: Mapped[str | None] = mapped_column(Text)
+    labeled_at: Mapped[datetime | None] = mapped_column()
     notes: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(nullable=False, server_default=func.now())
 

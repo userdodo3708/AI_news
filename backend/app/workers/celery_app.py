@@ -69,6 +69,10 @@ celery_app.conf.update(
             "task": "app.workers.tasks.knowledge.reconcile",
             "schedule": crontab(hour=3, minute=0),
         },
+        "discover-topics": {
+            "task": "app.workers.tasks.knowledge.discover_topics",
+            "schedule": crontab(hour=2, minute=30),
+        },
         "daily-brief": {
             "task": "app.workers.tasks.report.generate_daily_report",
             "schedule": crontab(hour=7, minute=30),

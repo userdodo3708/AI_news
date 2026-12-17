@@ -22,6 +22,7 @@ import time
 from datetime import UTC, datetime
 from html.parser import HTMLParser
 from pathlib import Path
+from types import SimpleNamespace
 from urllib.parse import urljoin, urlsplit
 
 import httpx
@@ -109,6 +110,13 @@ def _origin(url: str) -> str:
 
 
 # robots 规则解析与按域名缓存统一由 app.collectors.robots 提供（Collector 共用）
+from app.collectors.html_extract import (  # noqa: E402
+    extract_links,
+    extract_metadata,
+    selector_hit_count,
+    selectors_for,
+    visible_text_length,
+)
 from app.collectors.robots import RobotsChecker  # noqa: E402
 from app.collectors.robots import RobotsRules as _RobotsRules  # noqa: E402, F401
 
@@ -338,25 +346,76 @@ def check_source(client: httpx.Client, robots: RobotsChecker, src: dict, github_
             parser.feed(resp.text)
             text_len = len(" ".join(parser.text_parts))
             title = parser.title.strip()
+            source_proxy = SimpleNamespace(
+                homepage_url=src["homepage_url"],
+                config={**src.get("config", {}), "seed_key": src.get("config", {}).get("seed_key") or src["key"]},
+            )
+            selectors = selectors_for(source_proxy)
+            links = extract_links(resp.text, str(resp.url), selectors, limit=20)
+            hits = selector_hit_count(resp.text, selectors.article_links)
+            meta = extract_metadata(resp.text, selectors)
             ok = resp.status_code == 200 and bool(title) and text_len >= 500
             degraded = resp.status_code == 200 and bool(title) and text_len < 500
             html_check: dict = {
                 "http_status": resp.status_code,
                 "title": title[:120],
                 "text_length": text_len,
+                "visible_text_length": visible_text_length(resp.text),
                 "final_url": str(resp.url),
                 "ok": ok,
+                "structure": {
+                    "selector_key": selectors.key,
+                    "selector_hits": hits,
+                    "article_links": len(links),
+                    "render": selectors.render or "http",
+                    "sample_titles": [meta["title"]][:1] + [text for _, text in links[:3] if text],
+                    "has_published": bool(meta["published_at"]),
+                    "has_author": bool(meta["author"]),
+                },
             }
             result["checks"]["html"] = html_check
-            if ok:
+            if resp.status_code == 200 and selectors.article_links and hits == 0:
+                result["status"] = "degraded"
+                html_check["problem"] = "站点选择器未命中（可能改版）；已降级为通用启发式，请更新选择器"
+            elif ok:
                 result["status"] = "ok"
             elif degraded:
                 result["status"] = "degraded"
-                result["checks"]["html"]["problem"] = "页面可访问但正文过短，可能为 JS 渲染页面或结构变化"
+                html_check["problem"] = "页面可访问但正文过短，可能为 JS 渲染页面或结构变化（可配置 render=playwright）"
             else:
                 result["status"] = "broken"
                 if resp.status_code == 200:
-                    result["checks"]["html"]["problem"] = "未提取到标题（可能需 Playwright 渲染或站点结构变化）"
+                    html_check["problem"] = "未提取到标题（可能需 Playwright 渲染或站点结构变化）"
+
+        elif method == "playwright":
+            from app.collectors.render import RenderUnavailable, render_html
+
+            source_proxy = SimpleNamespace(
+                homepage_url=src["homepage_url"],
+                config={**src.get("config", {}), "seed_key": src.get("config", {}).get("seed_key") or src["key"]},
+            )
+            selectors = selectors_for(source_proxy)
+            try:
+                page = render_html(
+                    src["homepage_url"],
+                    wait_selector=selectors.render_wait or None,
+                    user_agent=client.headers.get("user-agent"),
+                )
+            except RenderUnavailable as exc:
+                result["checks"]["playwright"] = {"ok": False, "problem": str(exc)[:300]}
+                result["status"] = "degraded"
+                result["note"] = "Playwright 不可用（缺依赖/浏览器或渲染失败）：实际采集会降级 HTTP，建议先安装浏览器"
+                return result
+            links = extract_links(page, src["homepage_url"], selectors, limit=20)
+            result["checks"]["playwright"] = {
+                "ok": bool(links),
+                "links": len(links),
+                "selector_hits": selector_hit_count(page, selectors.article_links),
+                "render": "playwright",
+            }
+            result["status"] = "ok" if links else "degraded"
+            if not links:
+                result["note"] = "渲染成功但未发现文章链接：请校准站点选择器"
 
         elif method == "rss":
             feed_url = src.get("feed_url")
@@ -461,10 +520,16 @@ def main() -> int:
             results.append(res)
             print(f"{res['status'].upper():<9} {res['key']:<18} {res.get('note') or _short_reason(res)}")
 
+    previous = _load_previous(Path(args.output))
+    structure_changed = apply_structure_diff(results, previous) if previous else []
+    if structure_changed:
+        print(f"\n⚠️ 疑似站点结构变化（已降级）：{', '.join(structure_changed)}")
+
     report = {
         "checked_at": datetime.now(UTC).isoformat(),
         "user_agent": args.user_agent,
         "summary": {s: sum(1 for r in results if r["status"] == s) for s in ("ok", "degraded", "blocked", "broken")},
+        "structure_changed": structure_changed,
         "results": results,
     }
     out_path = Path(args.output)
@@ -481,6 +546,47 @@ def _short_reason(res: dict) -> str:
         if isinstance(c, dict):
             return str(c.get("problem") or (f"HTTP {c.get('http_status')}" if c.get("http_status") else "") or "")
     return ""
+
+
+def _structure_signature(res: dict) -> dict:
+    """提取可用于结构变化对比的指纹（列表页链接数/选择器命中数，RSS 条目数）。"""
+    checks = res.get("checks") or {}
+    structure = (checks.get("html") or {}).get("structure") or {}
+    if structure:
+        return {"links": structure.get("article_links"), "selector_hits": structure.get("selector_hits")}
+    rss = checks.get("rss") or {}
+    if rss:
+        return {"items": rss.get("items"), "title_coverage": (rss.get("coverage") or {}).get("title")}
+    return {}
+
+
+def apply_structure_diff(results: list[dict], previous: dict) -> list[str]:
+    """与上一次报告对比结构指纹；列表页链接从有到无视为疑似改版，降级并告警。"""
+    old = {item.get("key"): item for item in previous.get("results", []) if isinstance(item, dict)}
+    changed: list[str] = []
+    for item in results:
+        prior = old.get(item.get("key"))
+        if not prior:
+            continue
+        before = _structure_signature(prior)
+        after = _structure_signature(item)
+        if not before or not after:
+            continue
+        before_links = before.get("links") if "links" in before else before.get("items")
+        after_links = after.get("links") if "links" in after else after.get("items")
+        if isinstance(before_links, int) and before_links > 0 and after_links == 0:
+            item["status"] = "degraded"
+            item["structure_changed"] = True
+            item["note"] = f"疑似站点结构变化：文章数 {before_links} → 0（请更新站点选择器）"
+            changed.append(str(item.get("key")))
+    return changed
+
+
+def _load_previous(path: Path) -> dict:
+    try:
+        return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    except (OSError, json.JSONDecodeError):
+        return {}
 
 
 if __name__ == "__main__":

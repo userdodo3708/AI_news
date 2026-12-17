@@ -45,9 +45,9 @@
 | 阶段 | 状态 | 摘要 |
 |---|---|---|
 | 阶段 0 工程地基 | ✅ 已完成（CI 实跑、前端容器构建 2 项受环境限制） | 27 张业务表 + Alembic 基线、15 个一期信源、Docker 后端、Next.js 脚手架、LLM/Embedding 冒烟 4/4 |
-| 阶段 1 一期 MVP | 🟡 基本完成 | 运行时/编排、Collector、Analyst、混合检索与引用问答、日报/周报、Reviewer、业务 API、前端核心页面、评估集 v1 |
-| 阶段 2 二期 | 🟡 基本完成 | Knowledge Agent（事件/主题/知识四状态）、Trend Agent（外部信号/指标/信号/证据化解读）、周报深化、单条资讯解读与重点推荐、知识库与趋势页 |
-| 阶段 3 三期 | 🟡 基本完成 | 订阅与通知、实体/主题图谱、3 个政策信源、MCP Server、部署与运维手册 |
+| 阶段 1 一期 MVP | ✅ 核心完成 | 运行时/编排、Collector、Analyst、混合检索与引用问答、日报/周报、Reviewer、业务 API、前端核心页面、评估集 v1 |
+| 阶段 2 二期 | ✅ 核心完成 | Knowledge Agent（事件/主题/知识四状态/实体向量合并）、Trend Agent（外部信号/指标/信号/证据化解读）、周报深化、单条资讯解读与重点推荐、知识库与趋势页、候选话题发现 |
+| 阶段 3 三期 | ✅ 核心完成 | 订阅与通知、实体/主题图谱、3 个政策信源（含解析校准）、MCP Server、部署与运维手册 |
 
 ---
 
@@ -162,8 +162,8 @@ PostgreSQL + pgvector + S3 兼容对象存储（Articles/Entities/Events/Topics/
 │   │   ├── prompts/           # analyst / knowledge / trend / report（含 report.interpret.v1）
 │   │   ├── services/          # search（RRF/问答）、scoring、heat、trends、subscriptions、interpretation、recommendations、evaluation、perf、pricing、users、runs、alerts
 │   │   └── workers/           # celery_app（队列/Beat）+ tasks/{orchestration,collect,analyze,knowledge,trend,report,subscriptions}
-│   ├── scripts/               # init_db、seed_sources、seed_users、create_user、security_check、source_healthcheck、smoke_llm、smoke_analyst、eval_regression、perf_report、reindex_embeddings、run_mcp_server
-│   └── tests/                 # unit/（28 文件 255 用例）、integration/（14 个 DB 集成用例）
+│   ├── scripts/               # init_db、seed_sources、seed_users、create_user、security_check、source_healthcheck、smoke_llm、smoke_analyst、eval_regression、eval_labels、calibrate_thresholds、perf_report、reindex_embeddings、run_mcp_server
+│   └── tests/                 # unit/（304 用例）、integration/（17 个 DB 集成用例）、fixtures/sources/（18 源解析样本）
 ├── frontend/                  # Next.js 15 + React 19 + Ant Design 5 + ECharts + TanStack Query
 │   └── src/
 │       ├── app/               # 首页、资讯流/详情、检索问答、报告、信源、运行、审核、趋势、知识库、图谱、实体详情、订阅、通知
@@ -553,7 +553,7 @@ python scripts/security_check.py --database-url "postgresql+psycopg://airadar@lo
 
 `match_subscriptions`（Beat 每 10 分钟）→ 扫近期文章 → 目标匹配 + 分数过滤 + 频率闸门 → 写 `notifications`（`(subscription_id, article_id)` 去重）→ `deliver_notifications`（Beat 每 2 分钟）→ 站内直发 / SMTP 邮件 / Webhook（HMAC 签名，失败按上限重试）。
 
-### 10.4 定时调度（Celery Beat，11 项）
+### 10.4 定时调度（Celery Beat，12 项）
 
 | 任务 | 频率 | 说明 |
 |---|---|---|
@@ -565,6 +565,7 @@ python scripts/security_check.py --database-url "postgresql+psycopg://airadar@lo
 | `detect-daily-trends` | 每日 01:00 | emerging / surging / declining / co_occurrence |
 | `capture-external-signals` | 每日 01:30 | GitHub stars/forks、HN 点数/评论 |
 | `knowledge-reconcile` | 每日 03:00 | 知识过期与冲突复核 |
+| `discover-topics` | 每日 02:30 | 候选话题发现（BERTopic 优先，缺依赖回退 TF-IDF） |
 | `daily-brief` | 每日 07:30 | 日报生成 |
 | `weekly-trends` | 周一 07:00 | 周趋势汇总 |
 | `weekly-report` | 周一 07:30 | 周报生成 |
@@ -587,9 +588,13 @@ python scripts/security_check.py --database-url "postgresql+psycopg://airadar@lo
    # 上线前：安全配置检查（生产强制）+ 评估批次门禁（回退退出码 2）
    .venv/Scripts/python.exe scripts/security_check.py
    .venv/Scripts/python.exe scripts/eval_regression.py --compare --fail-on-regression
+   # 标注与阈值校准（按需）：导出工作表 → 人工复核 → 导入/提升金标
+   .venv/Scripts/python.exe scripts/eval_labels.py --export eval-worksheet.jsonl --with-predictions
+   .venv/Scripts/python.exe scripts/eval_labels.py --summary
+   .venv/Scripts/python.exe scripts/calibrate_thresholds.py --dry-run
    ```
 
-5. **评估与性能回归**：更换模型或提示词必须跑 `scripts/eval_regression.py`（六类任务，`--judge` 真实 LLM 判定、`--compare` 批次对比），结果写 `eval_cases`/`eval_results`；端到端延迟用 `scripts/perf_report.py`（P50/P95/P99、按日聚合、样本不足会标记 `insufficient_samples`）。
+5. **评估与性能回归**：更换模型或提示词必须跑 `scripts/eval_regression.py`（六类任务，`--judge` 真实 LLM 判定、`--compare` 批次对比、`--label-source auto|human|baseline`），结果写 `eval_cases`/`eval_results`；标注来源 `label_source` 区分 `human`（人工金标）与 `baseline`（产出基线，不得对外宣称准确率），用 `scripts/eval_labels.py` 导出/导入/`--promote`；端到端延迟用 `scripts/perf_report.py`（P50/P95/P99、按日聚合、样本不足会标记 `insufficient_samples`）；去重/事件归并阈值用 `scripts/calibrate_thresholds.py` 扫描后人工确认再调整。
 6. **轨迹埋点**：以已审核的 [docs/langfuse-trace-points.md](docs/langfuse-trace-points.md)（T-01~T-24）为准；新增/调整埋点须先更新清单并重新提交人工审核。
 7. **文档增量维护**：每完成一项任务，更新 `docs/PROGRESS.md`、需求矩阵状态与「增量更新记录」，关闭/登记技术债到 `docs/TECHNICAL-DEBT.md`。
 8. **提交约定**：不提交 `.env`、密钥或快照数据（`.gitignore` 已排除）；后端改动后按 §7.7 重建镜像。
@@ -602,17 +607,17 @@ python scripts/security_check.py --database-url "postgresql+psycopg://airadar@lo
 
 | 状态 | 内容 |
 |---|---|
-| ✅ 已完成 | 阶段 0 工程地基；一期采集/分析/检索问答/日报/Reviewer/业务 API/前端/认证与 RBAC；二期知识沉淀/趋势/周报深化/评估扩展/单条解读与重点推荐；三期订阅通知/图谱/政策信源/MCP/部署手册；模型单价表与 `cost_usd`、默认账号弱密码治理、评估回归 CI 门禁与托管实跑、生产 PostgreSQL 密码认证与 secrets 校验、「我的通知/订阅」按用户隔离 |
-| 🟡 进行中 | 三期余项：订阅命中触发定向知识复核（TD-D24）、政策源解析质量与编码校准（TD-D25）、更多信源按批接入（TD-14 余项）；性能统计缺持续调度样本与压测（NFR-PERF-01 余项） |
-| ⬜ 待开发（上线前 P1） | 评估人工金标与规模扩充（TD-10 余项）；每信源验收样本与 Playwright（TD-17）；快照清理任务（TD-D11）；真实模型冒烟需在仓库配置 `LLM_*` Secrets 后手动触发 |
-| ⬜ 待开发（二期余项/P2） | BERTopic 候选话题与事件阈值校准（TD-D21）；外部信号扩展到 HF/Reddit（TD-D22）；知识冲突召回增强（TD-D23）；专题报告与 LLM 编辑视角（TD-04） |
+| ✅ 已完成 | 阶段 0 工程地基；一期采集/分析/检索问答/日报/Reviewer/业务 API/前端/认证与 RBAC；二期知识沉淀/趋势/周报深化/评估扩展/单条解读与重点推荐/候选话题发现与实体向量合并；三期订阅通知/图谱/政策信源（含解析校准）/MCP/部署手册；模型单价表与 `cost_usd`、默认账号弱密码治理、评估回归 CI 门禁与托管实跑、生产 PostgreSQL 密码认证与 secrets 校验、「我的通知/订阅」按用户隔离、每信源验收样本与 Playwright 降级、L4 多 chunk 判重、阈值校准脚本 |
+| 🟡 进行中 | 人工金标与规模扩充（TD-10 余项，工具已就绪待人工复核）；订阅命中触发定向知识复核（TD-D24）；更多信源按批接入（TD-14 余项）；性能统计缺持续调度样本与压测（NFR-PERF-01 余项） |
+| ⬜ 待开发（上线前 P1） | 快照清理任务（TD-D11）；真实模型冒烟需在仓库配置 `LLM_*` Secrets 后手动触发；真实转载/同事件样本的阈值校准结论需人工确认后调整默认值 |
+| ⬜ 待开发（二期余项/P2） | 外部信号扩展到 HF/Reddit（TD-D22）；知识冲突召回增强（TD-D23）；专题报告与 LLM 编辑视角（TD-04） |
 
 ### 12.2 已知限制
 
 - **订阅**：命中不触发定向 `knowledge.reconcile`；通知表无 payload 字段（读取时拼装）；订阅/通知已按登录用户隔离（admin 可管理全部），仍无用户级静音时段，Webhook 地址与密钥为全局配置。
-- **信源**：HTML 采集为通用启发式（GitHub Trending 会混入非仓库链接、机器之心为 JS 壳页）；HTML 源作者/发布时间常缺失；政策源标题粒度、编码与分页未逐源校准。2026-12-17 复核政策源 3/3 ok，但本机网络/代理偶发 TLS 连接失败，重跑可恢复。
-- **去重与事件**：L4 仅比较首 chunk 最近邻（阈值 0.95）；事件归并阈值 0.85/标题 0.3 为初始值，未用真实转载样本校准。
-- **知识冲突**：仅在「同实体 + 同主题 + 同标题」命中时判定，表述差异大的冲突可能漏判。
+- **信源**：HTML 采集已按站点选择器解析（GitHub Trending/机器之心/HF Papers/Anthropic/政策源等），机器之心等 JS 壳页优先 Playwright、缺浏览器自动降级 HTTP；作者/发布时间用 meta/JSON-LD 兜底，缺失不阻塞；站点改版由健康检查 `structure_changed` 告警，选择器需随改版维护。
+- **去重与事件**：L4 已由首 chunk 升级为多 chunk 最大相似度/质心判重（阈值默认 0.95，可用 `scripts/calibrate_thresholds.py` 校准）；事件归并默认余弦 0.85/标题 0.3，同样支持样本校准后人工调整。
+- **知识冲突**：仅在「同实体 + 同主题 + 同标题」命中时判定，表述差异大的冲突可能漏判；实体归一已支持向量候选 + LLM 确认（无 LLM 时仅接受 ≥0.97 高置信自动合并）。
 - **成本与观测**：`cost_usd` 已按 `LLM_*_PRICE_PER_1K` 单价表计算；当前单价取自 DeepSeek `deepseek-flash` 官网（`pricing_v2`，峰值+缓存未命中），因此是**上限估算**（未区分缓存命中与峰谷）；单篇 token 预算非硬中断；性能统计已可计算 P50/P95/P99，但当前样本（9 篇）不足 100 条门槛，仅作参考。
 - **问答流式**：`/qa?stream=true` 为整段 delta，非 token 级流式。
 - **运维/安全**：前端 Docker 镜像未实测构建；CI 已托管实跑通过（真实模型冒烟需配置 Secrets）；本地 PostgreSQL 仍为 trust（生产用 `docker-compose.prod.yml` 切 scram-sha-256）；开发库默认账号 `admin` / `user001` 密码为 `123456`（生产不会生成弱密码，可用 `scripts/seed_users.py --random` 初始化）；读接口当前公开，写接口/审核/发布/订阅通知接口需 Bearer JWT。

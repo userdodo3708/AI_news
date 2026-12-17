@@ -75,6 +75,10 @@ python scripts/seed_sources.py --include-policy --update-existing --enable-from-
 python scripts/smoke_llm.py
 python scripts/reindex_embeddings.py --all                 # 首次/换模型
 curl http://localhost:8000/readyz
+
+# 6) 可选：Playwright 浏览器（JS 壳页信源，如机器之心）
+#    未安装浏览器时采集自动降级 HTTP，健康检查会标记 degraded
+python -m playwright install chromium                      # 容器内需在镜像构建阶段执行
 ```
 
 ### 4.1 生产环境（PostgreSQL 密码认证 + secrets）
@@ -105,6 +109,25 @@ python scripts/seed_users.py --random
 cd backend
 # 任一批次均值回退超过阈值（默认 0.05）→ 退出码 2；无历史批次自动跳过
 python scripts/eval_regression.py --compare --fail-on-regression --max-regression 0.05
+# 有金标后只对比人工金标（更严格）
+python scripts/eval_regression.py --compare --label-source human --fail-on-regression
+```
+
+### 4.3 标注与阈值校准
+
+```bash
+cd backend
+# 1) 导出标注工作表（附带最近一次预测），人工复核 expected
+python scripts/eval_labels.py --export eval-worksheet.jsonl --with-predictions
+# 2) 回填并标记为人工金标（label_source=human）
+python scripts/eval_labels.py --import eval-worksheet.jsonl --labeled-by '<姓名>'
+# 3) 只把复核通过的 case 从 baseline 提升为 human
+python scripts/eval_labels.py --promote 12,15,18 --labeled-by '<姓名>'
+python scripts/eval_labels.py --summary
+
+# 4) 去重/事件归并阈值校准（样本不足会 warning，仅作参考）
+python scripts/calibrate_thresholds.py              # 写 docs/threshold-calibration.json
+python scripts/calibrate_thresholds.py --task dedup --dry-run --json
 ```
 
 ## 5. 日常运维
@@ -115,6 +138,7 @@ python scripts/eval_regression.py --compare --fail-on-regression --max-regressio
 | 知识入库 | 每 30 分钟 | `ingest-knowledge` |
 | 每日指标 / 信号 / 外部信号 | 00:30 / 01:00 / 01:30 | `compute-daily-metrics`、`detect-daily-trends`、`capture-external-signals` |
 | 知识过期与实体归一 | 03:00 | `knowledge-reconcile` |
+| 候选话题发现 | 02:30 | `discover-topics`（BERTopic 优先，缺依赖回退 TF-IDF） |
 | 每日简报 / 周报 | 07:30 / 周一 07:30 | `daily-brief`、`weekly-report` |
 | 周趋势 | 周一 07:00 | `weekly-trends` |
 | 订阅匹配 / 通知投递 | 每 10 分钟 / 每 2 分钟 | `match-subscriptions`、`deliver-notifications` |

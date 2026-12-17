@@ -6,24 +6,34 @@
 from __future__ import annotations
 
 import calendar
-import html
-import re
+import logging
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from html.parser import HTMLParser
 from typing import Any
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urljoin
 
 import httpx
 
+from app.collectors.html_extract import (
+    SiteSelectors,
+    decode_body,
+    extract_content,
+    extract_links,
+    extract_metadata,
+    pagination_urls,
+    selector_hit_count,
+    selectors_for,
+    visible_text_length,
+)
+from app.collectors.html_extract import strip_html as _strip_html
 from app.collectors.ratelimit import DomainRateLimiter
+from app.collectors.render import RenderUnavailable, render_html
+
+logger = logging.getLogger(__name__)
 
 FEED_TYPES = ("application/rss+xml", "application/atom+xml", "application/rdf+xml")
 FEED_SUFFIXES = ("feed", "feed.xml", "rss", "rss.xml")
-HTML_SKIP_PARTS = (
-    "login", "signup", "sign-up", "register", "privacy", "terms", "contact", "subscribe",
-    "pricing", "careers", "cookie", "legal", "tag/", "/tag", "category", "author", "about",
-)
 
 
 class AdapterError(RuntimeError):
@@ -46,31 +56,6 @@ class RawItem:
 
 
 # ------------------------------------------------------------------ HTML 工具
-def _strip_html(text: str) -> str:
-    cleaned = re.sub(r"(?is)<(script|style|noscript)[^>]*>.*?</\1>", " ", text)
-    cleaned = re.sub(r"(?s)<[^>]+>", " ", cleaned)
-    cleaned = html.unescape(cleaned)
-    return " ".join(cleaned.split())
-
-
-def _extract_title(page: str) -> str:
-    m = re.search(r"(?is)<title[^>]*>(.*?)</title>", page)
-    return html.unescape(" ".join(m.group(1).split())) if m else ""
-
-
-def _extract_article(page: str) -> str:
-    """优先 trafilatura 提取正文；未安装时退化为简单去标签。"""
-    try:
-        import trafilatura
-
-        extracted = trafilatura.extract(page, include_comments=False, include_tables=False)
-        if extracted:
-            return " ".join(extracted.split())
-    except Exception:  # noqa: BLE001
-        pass
-    return _strip_html(page)[:8000]
-
-
 class _FeedLinkParser(HTMLParser):
     def __init__(self) -> None:
         super().__init__()
@@ -83,30 +68,6 @@ class _FeedLinkParser(HTMLParser):
         if "alternate" in attr.get("rel", "").lower() and any(t in attr.get("type", "").lower() for t in FEED_TYPES):
             if attr.get("href"):
                 self.links.append(attr["href"])
-
-
-class _AnchorParser(HTMLParser):
-    def __init__(self) -> None:
-        super().__init__()
-        self.anchors: list[tuple[str, str]] = []
-        self._href: str | None = None
-        self._text: list[str] = []
-
-    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        if tag.lower() == "a":
-            attr = {k.lower(): (v or "") for k, v in attrs}
-            self._href = attr.get("href") or None
-            self._text = []
-
-    def handle_data(self, data: str) -> None:
-        if self._href is not None:
-            self._text.append(data)
-
-    def handle_endtag(self, tag: str) -> None:
-        if tag.lower() == "a" and self._href is not None:
-            self.anchors.append((self._href, " ".join("".join(self._text).split())))
-            self._href = None
-            self._text = []
 
 
 def _struct_to_dt(struct_time: Any) -> datetime | None:
@@ -252,78 +213,217 @@ def fetch_github_api(
 
 
 # ------------------------------------------------------------------ HTML 列表页
-def fetch_html(
-    client: httpx.Client, source: Any, limiter: DomainRateLimiter, *, max_items: int = 10
-) -> list[RawItem]:
-    page_url = source.homepage_url
-    limiter.wait(page_url)
+def _call_renderer(renderer: Any, url: str, selectors: SiteSelectors) -> str | None:
+    """调用渲染器；不可用或失败返回 None（调用方降级为 HTTP 抓取）。"""
+    if renderer is None:
+        return None
     try:
-        resp = client.get(page_url, follow_redirects=True)
+        try:
+            return renderer(url, wait_selector=selectors.render_wait or None)
+        except TypeError:  # 测试替身可能只接受 url
+            return renderer(url)
+    except RenderUnavailable as exc:
+        logger.info("Playwright 不可用，降级 HTTP 抓取: %s（%s）", url, exc)
+        return None
+    except Exception as exc:  # noqa: BLE001  渲染异常不阻塞采集
+        logger.warning("Playwright 渲染异常，降级 HTTP 抓取: %s（%s）", url, exc)
+        return None
+
+
+def _load_html_page(
+    client: httpx.Client,
+    limiter: DomainRateLimiter,
+    url: str,
+    selectors: SiteSelectors,
+    *,
+    renderer: Any = None,
+    render_threshold: int = 500,
+) -> dict[str, Any]:
+    """抓取并解码单页；正文过短且允许渲染时尝试 Playwright。"""
+    limiter.wait(url)
+    try:
+        resp = client.get(url, follow_redirects=True)
     except httpx.HTTPError as exc:
         raise AdapterError(f"HTML 请求失败: {type(exc).__name__}") from None
     if resp.status_code != 200:
-        raise AdapterError(f"HTML HTTP {resp.status_code}: {page_url}")
-    base_url = str(resp.url)
-    host = urlsplit(base_url).netloc.lower()
-    base_path = urlsplit(base_url).path.rstrip("/") or "/"
+        raise AdapterError(f"HTML HTTP {resp.status_code}: {url}")
+    page, encoding = decode_body(resp.content, resp.headers.get("content-type"))
+    final_url = str(resp.url)
+    used_render = False
+    if selectors.render in ("auto", "playwright") and visible_text_length(page) < render_threshold:
+        rendered = _call_renderer(renderer, url, selectors)
+        if rendered:
+            page, used_render = rendered, True
+    return {
+        "page": page,
+        "final_url": final_url,
+        "encoding": encoding,
+        "render": "playwright" if used_render else "http",
+        "http_status": resp.status_code,
+    }
 
-    parser = _AnchorParser()
-    parser.feed(resp.text)
-    candidates: list[tuple[str, str]] = []
-    seen: set[str] = set()
-    for href, text in parser.anchors:
-        abs_url = urljoin(base_url, href).split("#", 1)[0]
-        parts = urlsplit(abs_url)
-        if parts.scheme not in ("http", "https") or parts.netloc.lower() != host:
-            continue
-        path = parts.path.rstrip("/") or "/"
-        if path == base_path:
-            continue
-        lowered = path.lower()
-        if any(skip in lowered for skip in HTML_SKIP_PARTS):
-            continue
-        if abs_url in seen:
-            continue
-        seen.add(abs_url)
-        candidates.append((abs_url, text))
 
-    if not candidates:
-        # 可能是单篇文章页：尝试直接提取正文；JS 壳页会因正文过短而报错
-        text = _extract_article(resp.text)
-        if len(text) < 200:
-            raise AdapterError("页面可访问但未发现文章链接且正文过短（可能为 JS 渲染页面或结构变化）")
-        return [
-            RawItem(
-                url=base_url,
-                title=_extract_title(resp.text) or source.name,
-                content=text,
-                http_status=resp.status_code,
-                raw_meta={"summary": text[:500]},
-            )
-        ]
-
+def _fetch_details(
+    client: httpx.Client,
+    limiter: DomainRateLimiter,
+    candidates: list[tuple[str, str]],
+    selectors: SiteSelectors,
+    *,
+    max_items: int,
+    renderer: Any = None,
+    render: str = "http",
+) -> list[RawItem]:
     items: list[RawItem] = []
     for href, anchor_text in candidates[:max_items]:
-        limiter.wait(href)
         try:
-            detail = client.get(href, follow_redirects=True)
-        except httpx.HTTPError:
+            detail = _load_html_page(client, limiter, href, selectors, renderer=renderer)
+        except AdapterError:
             continue
-        if detail.status_code != 200:
-            continue
-        title = _extract_title(detail.text) or anchor_text or "(untitled)"
-        content = _extract_article(detail.text)
+        meta = extract_metadata(detail["page"], selectors)
+        content = extract_content(detail["page"], selectors)
+        if len(content) < selectors.min_content_chars and not detail["render"] == "playwright":
+            rendered = _call_renderer(renderer, href, selectors)
+            if rendered:
+                detail.update({"page": rendered, "render": "playwright"})
+                meta = extract_metadata(rendered, selectors)
+                content = extract_content(rendered, selectors)
         items.append(
             RawItem(
                 url=href,
-                title=title,
+                title=(meta["title"] or anchor_text or "(untitled)")[:500],
+                author=meta["author"],
+                published_at=meta["published_at"],
                 content=content or None,
-                http_status=detail.status_code,
-                raw_meta={"summary": (content or anchor_text)[:500]},
+                http_status=detail["http_status"],
+                raw_meta={
+                    "summary": (content or anchor_text)[:500],
+                    "encoding": detail["encoding"],
+                    "render": detail["render"] if detail["render"] == "playwright" else render,
+                    "selector_key": selectors.key,
+                },
             )
         )
         if len(items) >= max_items:
             break
+    return items
+
+
+def fetch_html(
+    client: httpx.Client,
+    source: Any,
+    limiter: DomainRateLimiter,
+    *,
+    max_items: int = 10,
+    renderer: Any = None,
+) -> list[RawItem]:
+    """HTML 列表页：站点选择器/编码兜底/元数据抽取/可选分页与 Playwright 渲染。"""
+    cfg = getattr(source, "config", None) or {}
+    selectors = selectors_for(source)
+    page_cfg = dict(selectors.pagination or {})
+    if isinstance(cfg.get("pagination"), dict):
+        page_cfg.update(cfg["pagination"])
+    max_pages = max(1, int(cfg.get("pagination_max_pages") or page_cfg.get("max_pages") or 1))
+    pages = pagination_urls(source.homepage_url, page_cfg)[:max_pages]
+
+    diagnostics: list[dict[str, Any]] = []
+    candidates: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    first_loaded: dict[str, Any] | None = None
+    for index, page_url in enumerate(pages):
+        try:
+            loaded = _load_html_page(client, limiter, page_url, selectors, renderer=renderer)
+        except AdapterError as exc:
+            if index == 0:
+                raise
+            diagnostics.append({"url": page_url, "error": str(exc)[:200]})
+            break
+        if first_loaded is None:
+            first_loaded = loaded
+        links = extract_links(loaded["page"], loaded["final_url"], selectors, limit=max_items * 3)
+        diagnostics.append(
+            {
+                "url": page_url,
+                "links": len(links),
+                "render": loaded["render"],
+                "encoding": loaded["encoding"],
+                "selector_hits": selector_hit_count(loaded["page"], selectors.article_links),
+            }
+        )
+        for href, text in links:
+            if href in seen:
+                continue
+            seen.add(href)
+            candidates.append((href, text))
+
+    if not candidates:
+        # 可能是单篇文章页：尝试直接提取正文；JS 壳页在渲染不可用时会因正文过短而报错
+        if first_loaded is None:
+            raise AdapterError("HTML 列表页未解析到可抓取的文章")
+        content = extract_content(first_loaded["page"], selectors)
+        if len(content) < selectors.min_content_chars and first_loaded["render"] != "playwright":
+            rendered = _call_renderer(renderer, source.homepage_url, selectors)
+            if rendered:
+                first_loaded.update({"page": rendered, "render": "playwright"})
+                content = extract_content(rendered, selectors)
+        if len(content) < selectors.min_content_chars:
+            raise AdapterError("页面可访问但未发现文章链接且正文过短（可能为 JS 渲染页面或结构变化）")
+        meta = extract_metadata(first_loaded["page"], selectors)
+        return [
+            RawItem(
+                url=first_loaded["final_url"],
+                title=(meta["title"] or getattr(source, "name", None) or "(untitled)")[:500],
+                author=meta["author"],
+                published_at=meta["published_at"],
+                content=content,
+                http_status=first_loaded["http_status"],
+                raw_meta={
+                    "summary": content[:500],
+                    "encoding": first_loaded["encoding"],
+                    "render": first_loaded["render"],
+                    "selector_key": selectors.key,
+                    "pages": diagnostics,
+                },
+            )
+        ]
+
+    items = _fetch_details(
+        client, limiter, candidates, selectors,
+        max_items=max_items, renderer=renderer, render=first_loaded["render"] if first_loaded else "http",
+    )
+    for item in items:
+        item.raw_meta["pages"] = diagnostics
     if not items:
-        raise AdapterError("HTML 列表页未解析到可抓取的文章")
+        raise AdapterError("HTML 列表页发现链接但详情页全部抓取失败")
+    return items
+
+
+def fetch_playwright(
+    client: httpx.Client,
+    source: Any,
+    limiter: DomainRateLimiter,
+    *,
+    max_items: int = 10,
+    renderer: Any = None,
+) -> list[RawItem]:
+    """Playwright 列表页渲染（TD-D07）；浏览器不可用时降级为 `fetch_html` 并标记 fallback。"""
+    selectors = selectors_for(source)
+    page = _call_renderer(renderer or render_html, source.homepage_url, selectors)
+    if not page:
+        items = fetch_html(client, source, limiter, max_items=max_items)
+        for item in items:
+            item.raw_meta["render"] = "fallback_http"
+            item.raw_meta["render_note"] = "Playwright 不可用（缺少依赖/浏览器或渲染失败），已降级 HTTP"
+        return items
+    links = extract_links(page, source.homepage_url, selectors, limit=max_items * 3)
+    if not links:
+        raise AdapterError("Playwright 渲染后仍未发现文章链接（站点结构变化）")
+    items = _fetch_details(
+        client, limiter, links, selectors,
+        max_items=max_items, renderer=renderer or render_html, render="playwright",
+    )
+    for item in items:
+        item.raw_meta["render"] = "playwright"
+        item.raw_meta["selector_key"] = selectors.key
+    if not items:
+        raise AdapterError("Playwright 列表页发现链接但详情页全部抓取失败")
     return items

@@ -40,6 +40,19 @@ def test_build_plan_templates_are_valid(intent):
     assert out.token_budget >= 1000 and out.max_steps >= 1
 
 
+def test_knowledge_topic_goal_builds_discover_topics_node():
+    goal = "话题聚类：按文章内容发现候选主题与新兴话题"
+    assert detect_intent(goal) == "knowledge"
+    out = build_plan("knowledge", goal, Settings(_env_file=None))
+    assert out.plan.nodes[0].agent == "knowledge"
+    assert out.plan.nodes[0].action == "discover_topics"
+
+
+def test_knowledge_reconcile_goal_keeps_reconcile_action():
+    out = build_plan("knowledge", "知识条目过期检查与实体归一", Settings(_env_file=None))
+    assert out.plan.nodes[0].action == "reconcile"
+
+
 def test_composite_template_chain_and_review_flag():
     out = build_plan("composite", FINAL_ACCEPTANCE_GOAL, Settings(_env_file=None))
     assert [n.agent for n in out.plan.nodes] == ["collector", "analyst", "knowledge", "trend", "report", "reviewer"]

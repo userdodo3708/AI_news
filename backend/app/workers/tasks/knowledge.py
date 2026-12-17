@@ -15,3 +15,8 @@ def ingest_pending(self, limit: int | None = None) -> dict:
 @celery_app.task(name="app.workers.tasks.knowledge.reconcile", bind=True, max_retries=1)
 def reconcile(self) -> dict:
     return execute_goal("知识条目过期检查与实体归一")
+
+
+@celery_app.task(name="app.workers.tasks.knowledge.discover_topics", bind=True, max_retries=1)
+def discover_topics(self) -> dict:
+    return execute_goal("话题聚类：按文章内容发现候选主题与新兴话题")

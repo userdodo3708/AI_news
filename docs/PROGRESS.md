@@ -10,10 +10,10 @@
 |---|---|---|
 | 阶段 0：前置确认与工程地基 | ✅ 已完成（CI 实跑、前端容器构建 2 项受环境限制） | Q1~Q20 评审完成；27 张业务表 + Alembic 基线；15 个信源启用；Docker 后端服务运行；Next.js 脚手架构建通过；LLM/Embedding 冒烟 4/4 |
 | 阶段 1：一期 MVP | ✅ 核心完成（上线前工程化余项见技术债） | Runtime、Orchestrator、LangGraph、Collector、Analyst、**混合检索与引用问答、日报/周报、Reviewer、业务 API、前端核心页面、评估集 v1** 已完成；Knowledge/Trend 属二期；**认证与 RBAC（JWT、/auth/*、/me、admin/editor/viewer）已于 2026-12-17 落地**（TD-08 关闭） |
-| 阶段 2：二期 | 🟡 基本完成（BERTopic 话题发现、订阅推送属三期） | **Knowledge Agent（事件聚类/主题/实体归一/知识四状态/待证实）、Trend Agent（外部信号/每日指标/四类信号/证据化解读）、周报趋势章节、Reviewer LLM 事实核查、单条资讯解读与重点推荐、知识库与趋势 API/前端、评估集 importance_rank 与批次对比** 已完成；BERTopic 候选话题发现与阈值样本校准未做 |
-| 阶段 3：三期 | 🟡 基本完成（CI 实跑属上线前 P1） | **订阅 CRUD/匹配/频率闸门与站内/邮件/Webhook 通知（HMAC + 重试）、通知中心与订阅管理页、实体/主题图谱页与实体详情、3 个政策信源接入、MCP Server 5 个只读工具、部署与运维手册** 已完成；「重大变化→知识条目」定向触发与政策源解析校准列入余项 |
+| 阶段 2：二期 | ✅ 核心完成（余项见技术债） | **Knowledge Agent（事件聚类/主题/实体归一/知识四状态/待证实）、Trend Agent（外部信号/每日指标/四类信号/证据化解读）、周报趋势章节、Reviewer LLM 事实核查、单条资讯解读与重点推荐、知识库与趋势 API/前端、评估集 importance_rank 与批次对比、BERTopic/TF-IDF 候选话题发现与实体向量合并** 已完成 |
+| 阶段 3：三期 | ✅ 核心完成（余项见技术债） | **订阅 CRUD/匹配/频率闸门与站内/邮件/Webhook 通知（HMAC + 重试）、通知中心与订阅管理页、实体/主题图谱页与实体详情、3 个政策信源接入与解析校准、MCP Server 5 个只读工具、部署与运维手册** 已完成；「重大变化→知识条目」定向触发仍为余项 |
 
-需求追踪矩阵当前计数（95 行）：**✅ 75 / 🟡 19 / ⬜ 1 / ⏸ 0**（2026-12-17 v3.8：CI 托管实跑 DEV-08 → ✅；v3.6/v3.7 完成 P1 收口与单价表）。
+需求追踪矩阵当前计数（95 行）：**✅ 76 / 🟡 18 / ⬜ 1 / ⏸ 0**（2026-12-17 v3.9：P1 质量基线三项落地，NFR-TEST-01 🟡 → ✅）。
 
 ## 2. 里程碑完成情况
 
@@ -57,6 +57,9 @@
 | **评估回归 CI 门禁（TD-10）** | ✅ | 2026-12-17 | `app/services/evaluation.regression_gate` + `eval_regression.py --compare --fail-on-regression --max-regression`（回退退出码 2）；CI `backend-db` 增加门禁 step（无批次自动跳过）；单测 3 例 |
 | **生产 PG 认证与 secrets（TD-D12 / NFR-SEC-02）** | ✅ | 2026-12-17 | `deploy/docker-compose.prod.yml`（scram-sha-256 + 必填密码）、`.env.production.example`、`app/core/security_checks.py` + 启动拒绝不安全配置、`scripts/security_check.py`；基础/生产 compose `config` 通过，`test_security_checks.py` 7 例 |
 | **CI 托管实跑（DEV-08 / TD-18）** | ✅ | 2026-12-17 | GitHub Actions run `50058138820`（commit `41c3561`）：backend（255 单元）、backend-db（14 DB 集成 + eval `--compare` 门禁）、frontend、compose-config 全部 success；可选 `llm-smoke` 按预期 skipped |
+| **每信源验收样本与站点解析（TD-17 / TD-D07 / TD-D25）** | ✅ | 2026-12-17 | `backend/tests/fixtures/sources/` 18 源样本 + `test_source_fixtures.py`；`html_extract.py`（选择器/编码兜底/OG+JSON-LD/分页）、`render.py` + `fetch_playwright`（缺浏览器降级 HTTP）、`source_healthcheck.py` 结构指纹与 Playwright 分支 |
+| **评估标注工具与扩量（TD-10）** | ✅（人工金标待人工复核） | 2026-12-17 | `eval_cases.label_source/labeled_by/labeled_at` + Alembic `0003`；`scripts/eval_labels.py` 导出/导入/`--promote`/统计；`eval_regression.py --seed-limit` 按信源轮转扩量、`--label-source auto` |
+| **L4 多 chunk / 实体向量合并 / 候选话题与阈值校准（TD-D01 / D03 / D21）** | ✅ | 2026-12-17 | `pipeline.dedup.multi_chunk_similarity` + Analyst 多 chunk 判重审计；Knowledge 实体向量+LLM 合并（`external_ids.merges`）；`services/topic_discovery.py` + `knowledge.discover_topics` + Beat 02:30；`scripts/calibrate_thresholds.py` |
 
 ## 2.1 二期核心链路
 
@@ -125,8 +128,8 @@
 
 | 项 | 状态 | 说明 |
 |---|---|---|
-| 单元测试 | ✅ 255 passed | `cd backend; .venv\Scripts\python.exe -m pytest -q -m "not db"`（2026-12-17 新增认证/RBAC 51 例、密码策略 7 例、定价 4 例、安全配置 7 例、评估门禁 3 例；不含 DB 集成时 14 个用例 deselected） |
-| DB 集成测试 | ✅ 14 passed | 2026-12-17 复跑：`RUN_DB_TESTS=1 DATABASE_URL="postgresql+psycopg://airadar@localhost:5432/airadar" pytest -q` → **14 passed**，全量合计 **269 passed** |
+| 单元测试 | ✅ 304 passed | `cd backend; .venv\Scripts\python.exe -m pytest -q -m "not db"`（2026-12-17 新增信源样本 28 例、L4/话题/校准/标注工具等；不含 DB 集成时 17 个用例 deselected） |
+| DB 集成测试 | ✅ 17 passed | 2026-12-17 复跑：`RUN_DB_TESTS=1 DATABASE_URL="postgresql+psycopg://airadar@localhost:5432/airadar" pytest -q` → **321 passed**（304 单元 + 17 DB 集成） |
 | 代码检查 | ✅ | `ruff check app scripts tests` |
 | 前端 | ✅ | `npm run typecheck` + `npm run build`（16 路由，含新增 `/login`；`apiFetch` Bearer + refresh 自动重试；`/subscriptions`、`/notifications`、`/graph`、`/entities/[id]`） |
 | LLM/Embedding 冒烟 | ✅ 4/4 | `scripts/smoke_llm.py`；2026-12-16 LLM 三档（DeepSeek `deepseek-flash`）通过，Embedding 为本地 ONNX `bge-m3`（宿主机 `--skip-llm` `dim=1024` 冷启动约 3.9s；容器内同命令 `dim=1024` 冷启动约 18s）；不再依赖本机 Ollama |
@@ -138,9 +141,9 @@
 
 1. **观测余项**：补 T-16 指标/信号 span；Langfuse 看板增加趋势/知识/订阅链路视图；如需精确成本，按 usage 的 cache hit/miss 与峰谷时段分档计价（当前为上限估算，TD-09）。
 2. **订阅余项**：订阅命中触发定向 `knowledge.reconcile`（TD-D24）、通知 payload 持久化评估、用户级静音时段。
-3. **信源补强**：政策源专用选择器/编码样本与分页（TD-D25）、每源验收样本与 Playwright（TD-17）、更多信源按批接入（TD-14 余项）。
-4. **质量门禁**：评估集人工金标与样本扩充（TD-10 余项）、真实模型按需回归（配置 Secrets 后触发 `run_llm_smoke`）、token 级 SSE（TD-D17）。
-5. **二期余项**：BERTopic 候选话题与阈值校准（TD-D21）、外部信号扩展（TD-D22）、知识冲突召回增强（TD-D23）。
+3. **信源补强**：更多信源按批接入（TD-14 余项）；站点选择器随改版维护，依赖健康检查 `structure_changed` 告警。
+4. **质量门禁**：按 `scripts/eval_labels.py` 工作表完成人工复核并 `--promote` 金标（TD-10 余项）；金标达标后把 CI 门禁切到 `--label-source human`；真实模型按需回归（配置 Secrets 后触发 `run_llm_smoke`）、token 级 SSE（TD-D17）。
+5. **阈值校准**：在真实转载/同事件样本上运行 `scripts/calibrate_thresholds.py`，人工确认后再调整 `L4_DUPLICATE_THRESHOLD` / 事件归并阈值；外部信号扩展（TD-D22）、知识冲突召回增强（TD-D23）。
 
 详细拆分、验收标准与优先级见 `TECHNICAL-DEBT.md`。
 
@@ -170,3 +173,4 @@
 | 2026-12-17 | **P1 上线前收口（成本 / 密码 / 门禁 / 生产安全）**：①TD-09 成本口径——新增 `app/services/pricing.py`（`pricing_v1`，`LLM_*_INPUT/OUTPUT_PRICE_PER_1K` → `estimate_cost`/`cost_details`）、`LLMResponse.cost_usd`、Langfuse `cost_details` 上报、`GET /api/v1/meta/pricing`，Runtime/Analyst/Knowledge/Trend/Reviewer/Report/QA 记录点归集到 `agent_runs.cost_usd`；②TD-D26——`schema.sql`/Alembic 不再写死弱密码（生产跳过种子），`seed_users.py`/`create_user.py` 支持 `--random`（仅打印一次）与 `--allow-weak`，生产拒绝弱密码/纯数字/短密码；③TD-10/TD-18——`regression_gate` + `eval_regression --compare --fail-on-regression --max-regression`（回退退出码 2），CI 扩为 5 job（新增门禁 step 与可选 `llm-smoke`）；④TD-D12/NFR-SEC-02——`deploy/docker-compose.prod.yml`（scram-sha-256 + 必填密码）、`.env.production.example`、`app/core/security_checks.py`（生产 JWT/CORS/DB 密码/Webhook/S3/初始密码校验，错误拒绝启动）、`scripts/security_check.py`；测试 **269 passed（255 单元 + 14 DB）**、ruff、前端 typecheck/build、基础与生产 compose `config` 通过；实库 `security_check.py` 正确告警 admin/user001 仍为开发密码；RTM v3.6 计数 95：✅ 74 / 🟡 20 / ⬜ 1 |
 | 2026-12-17 | **补全模型单价（TD-09）**：按 DeepSeek API 文档 `deepseek-flash` 价格（每 1M tokens：输入缓存未命中 $0.3 峰值 / $0.15 非峰值；输出 $1.2 / $0.6；缓存命中 $0.006 / $0.003）配置三档单价为输入 **0.0003**、输出 **0.0012** USD/1K（峰值+缓存未命中，保守上限），`PRICING_VERSION=pricing_v2`；同步 `.env`、`.env.example`、`.env.production.example` 与 `pricing.py` 文档；`/api/v1/meta/pricing` 可核对；成本未区分 cache hit 与峰谷，实际费用 ≤ 估算值（余项见 TD-09） |
 | 2026-12-17 | **CI 托管平台实跑通过（DEV-08 / TD-18 关闭）**：提交 `41c3561` 推送 `main` 触发 GitHub Actions run `50058138820`；`Backend lint & unit tests`（255 单元）、`Backend DB integration tests`（pgvector + 14 DB 集成 + `eval_regression --compare --fail-on-regression` 门禁）、`Frontend typecheck & build`、`Docker Compose config validation` 4 个 job 全部 success；`Optional real-LLM smoke` 按预期 skipped（未配置 Secrets/未勾选）；远程 `origin` 快进后推送成功；RTM v3.7/v3.8 计数 95：✅ 75 / 🟡 19 / ⬜ 1 |
+| 2026-12-17 | **P1 质量基线（TD-17/D07/D25、TD-10、TD-D01/D03/D21）**：①采集解析——新增 `backend/tests/fixtures/sources/`（18 源最小样本）与 `test_source_fixtures.py`（28 例：RSS/Atom/GitHub JSON/HTML、GBK 编码、分页、JS 壳页渲染与降级）；`app/collectors/html_extract.py`（站点选择器 CSS→XPath、编码兜底、OG/JSON-LD 元数据、query/path 分页）、`app/collectors/render.py` + `fetch_playwright`（缺浏览器降级 HTTP 并标记）；`source_healthcheck.py` 增加 `structure` 指纹/`structure_changed`/Playwright 分支；政策源选择器、标题粒度、编码与分页按样本校准。②评估——`eval_cases.label_source/labeled_by/labeled_at`（schema.sql + Alembic `0003_eval_label_source`）、`scripts/eval_labels.py`（工作表导出/回填/`--promote` 金标/统计）、`eval_regression.py` 按信源轮转扩量（`--seed-limit`）与 `--label-source auto`（有金标优先 human）。③判重/实体/话题——`pipeline.dedup.multi_chunk_similarity` + Analyst 多 chunk 最大相似度判重（审计写 `agent_steps`）、Knowledge 实体向量候选+LLM 确认合并（`merged_into` + `external_ids.merges` 审计）、`services/topic_discovery.py`（BERTopic 优先、TF-IDF 回退）+ `knowledge.discover_topics` + Beat `discover-topics` 02:30、`scripts/calibrate_thresholds.py`（L4/事件阈值扫描，样本不足带 warning）。测试 **321 passed（304 单元 + 17 DB 集成）**、ruff 通过；实库已应用迁移 `0003_eval_label_source`；TD-17/D01/D03/D07/D21/D25 关闭，TD-10 余人工金标；RTM v3.9 计数 95：✅ 76 / 🟡 18 / ⬜ 1 |

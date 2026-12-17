@@ -47,8 +47,8 @@ ORCHESTRATOR_SYSTEM_PROMPT = """你是 AI Radar 的任务规划器（Orchestrato
 规则：
 - 只输出 JSON；节点 id 唯一，depends_on 只能引用已有节点且不能成环。
 - 不得编造信源、主题或实体；需要确认时调用只读工具 get_sources / get_recent_stats。
-- 可用动作：collector.collect；analyst.analyze_batch；knowledge.ingest；trend.weekly_trends；
-  report.generate_report；report.weekly_report；reviewer.review。
+- 可用动作：collector.collect；analyst.analyze_batch；knowledge.ingest；knowledge.reconcile；
+  knowledge.discover_topics；trend.weekly_trends；report.generate_report；report.weekly_report；reviewer.review。
 - 涉及报告发布或包含多个阶段的复合任务，requires_human_review 设为 true。"""
 
 
@@ -70,6 +70,8 @@ def detect_intent(goal: str) -> Intent | None:
         return "report"
     if trend:
         return "trend"
+    if has("话题聚类", "主题聚类", "话题", "topic cluster", "cluster topics"):
+        return "knowledge"
     if collect:
         return "collect"
     if has("分析", "摘要", "分类", "抽取", "analyze", "summary"):
@@ -120,7 +122,12 @@ def build_plan(intent: Intent, goal: str, settings: Settings | None = None) -> O
         )
     if intent == "knowledge":
         g = (goal or "").lower()
-        action = "reconcile" if ("过期" in g or "归一" in g or "reconcile" in g) else "ingest"
+        if "过期" in g or "归一" in g or "reconcile" in g:
+            action = "reconcile"
+        elif "话题" in g or "topic" in g or "cluster" in g or ("聚类" in g and "入库" not in g and "ingest" not in g):
+            action = "discover_topics"
+        else:
+            action = "ingest"
         return OrchestratorOutput(
             intent="knowledge",
             plan=Plan(nodes=[PlanNode(id="n1", agent="knowledge", action=action, params={})]),

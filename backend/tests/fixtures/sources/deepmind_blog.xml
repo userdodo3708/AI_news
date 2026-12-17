@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>Google DeepMind Blog</title>
+    <link>https://deepmind.google/discover/blog/</link>
+    <item>
+      <title>Towards more capable and safer embodied agents</title>
+      <link>https://deepmind.google/discover/blog/embodied-agents/</link>
+      <pubDate>Mon, 15 Dec 2026 09:00:00 +0000</pubDate>
+      <description>Research on embodied agent learning.</description>
+    </item>
+    <item>
+      <title>Advances in long-context reasoning</title>
+      <link>https://deepmind.google/discover/blog/long-context-reasoning/</link>
+      <pubDate>Fri, 12 Dec 2026 09:00:00 +0000</pubDate>
+      <description>New methods for long-context evaluation.</description>
+    </item>
+  </channel>
+</rss>

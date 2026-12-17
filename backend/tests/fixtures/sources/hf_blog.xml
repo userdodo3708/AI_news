@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>Hugging Face Blog</title>
+    <link>https://huggingface.co/blog</link>
+    <item>
+      <title>Fine-tuning small models for tool use</title>
+      <link>https://huggingface.co/blog/small-models-tool-use</link>
+      <pubDate>Tue, 16 Dec 2026 11:00:00 +0000</pubDate>
+      <description>A practical recipe with code and evaluation.</description>
+    </item>
+    <item>
+      <title>Accelerating inference with quantized kernels</title>
+      <link>https://huggingface.co/blog/quantized-kernels</link>
+      <pubDate>Mon, 15 Dec 2026 08:30:00 +0000</pubDate>
+      <description>Benchmarks across consumer GPUs.</description>
+    </item>
+  </channel>
+</rss>
