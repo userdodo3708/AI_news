@@ -123,6 +123,75 @@ export function getArticle(id: number): Promise<Article> {
   return apiFetch<Article>(`/api/v1/articles/${id}`);
 }
 
+export type RecommendationInfo = { level: string; is_featured: boolean; reasons: string[] };
+
+export type RecommendedArticle = Article & {
+  event?: {
+    id: number;
+    title: string;
+    verification_status: string;
+    article_count?: number;
+    source_count?: number;
+  } | null;
+  recommendation: RecommendationInfo;
+  interpretation_report_id?: number | null;
+};
+
+export type RecommendedList = {
+  items: RecommendedArticle[];
+  total: number;
+  limit: number;
+  min_score: number;
+  days: number;
+  featured_threshold: number;
+};
+
+export function listRecommendedArticles(
+  params: Record<string, string | number | undefined> = {},
+): Promise<RecommendedList> {
+  return apiFetch<RecommendedList>(`/api/v1/articles/recommended?${qs(params)}`);
+}
+
+export type ArticleInterpretationData = {
+  headline: string;
+  what_happened: string;
+  why_it_matters: string[];
+  key_points: { point: string; evidence: string }[];
+  who_should_care: string[];
+  reliability_note: string;
+  recommendation: string;
+  evidence_dropped?: number;
+  downgraded_for_verification?: boolean;
+  prompt_version?: string;
+};
+
+export type ArticleInterpretation = {
+  article_id: number;
+  report_id: number;
+  status: string;
+  report_type?: string;
+  title?: string;
+  generation_method: string;
+  degraded_reason?: string | null;
+  model_version?: string | null;
+  prompt_version?: string;
+  tokens_in?: number;
+  tokens_out?: number;
+  run_id?: number;
+  interpretation: ArticleInterpretationData;
+  content_md: string;
+  citations: { ref_no: number; article_id: number; title: string; url: string; published_at?: string | null }[];
+  review?: { verdict: string; checks: unknown[] };
+};
+
+export function getArticleInterpretation(id: number): Promise<ArticleInterpretation> {
+  return apiFetch<ArticleInterpretation>(`/api/v1/articles/${id}/interpretation`);
+}
+
+export function interpretArticle(id: number): Promise<ArticleInterpretation> {
+  return apiFetch<ArticleInterpretation>(`/api/v1/articles/${id}/interpret`, { method: "POST" });
+}
+
 export function searchArticles(query: string, filters: SearchFilters = {}, topK = 8): Promise<SearchResult> {
   return apiFetch<SearchResult>("/api/v1/search", {
     method: "POST",

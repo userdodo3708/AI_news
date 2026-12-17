@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import logging
 import re
+import time
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import UTC, date, datetime, timedelta
+from datetime import time as dtime
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -18,12 +20,15 @@ from sqlalchemy import delete, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
-from app.core.llm import LLMClient
+from app.core.llm import LLMClient, LLMError
 from app.core.observability import current_scope, get_tracer, trace_scope
 from app.db.models import (
     Article,
+    ArticleChunk,
+    ArticleEntity,
     ArticleTopic,
     Entity,
+    Event,
     KnowledgeCitation,
     KnowledgeItem,
     Report,
@@ -32,9 +37,18 @@ from app.db.models import (
     Topic,
     TrendSignal,
 )
+from app.prompts.report import PROMPT_VERSION as INTERPRET_PROMPT_VERSION
 from app.runtime.context import AgentContext
 from app.runtime.errors import AgentError, AgentNotImplementedError
 from app.runtime.recorder import record_step
+from app.services.interpretation import (
+    INTERPRET_REPORT_PREFIX,
+    ArticleMaterial,
+    build_interpret_messages,
+    fallback_interpretation,
+    parse_interpretation,
+    render_interpretation_markdown,
+)
 from app.services.search import SearchError, SearchFilters, answer_question
 
 logger = logging.getLogger(__name__)
@@ -105,6 +119,24 @@ def _rewrite_article_refs(text: str, ref_map: dict[int, int]) -> str:
         return f"[{ref}]" if ref else ""
 
     return re.sub(r"\[(\d+)\]", repl, text or "")
+
+
+def find_article_interpretation_report(
+    db: Session, article_id: int, *, only_open: bool = False
+) -> Report | None:
+    """查找某篇文章的单篇解读报告（report_type='custom' 且标题以「单篇解读｜」开头）。"""
+    stmt = (
+        select(Report)
+        .join(ReportCitation, ReportCitation.report_id == Report.id)
+        .where(
+            Report.report_type == "custom",
+            Report.title.like(f"{INTERPRET_REPORT_PREFIX}%"),
+            ReportCitation.article_id == article_id,
+        )
+    )
+    if only_open:
+        stmt = stmt.where(Report.status.in_(("draft", "reviewing")))
+    return db.scalar(stmt.order_by(Report.id.desc()).limit(1))
 
 
 def render_report(
@@ -213,6 +245,8 @@ class ReportAgent:
     def run(self, ctx: AgentContext, action: str = "generate_report", **_: Any) -> dict[str, Any]:
         if action == "qa":
             return self._qa(ctx)
+        if action == "interpret_article":
+            return self._interpret(ctx)
         if action in ("generate_report", "daily_report", "weekly_report"):
             params = dict(ctx.params or {})
             if action == "daily_report":
@@ -360,8 +394,8 @@ class ReportAgent:
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], set[int]]:
         """周报补充：周期内趋势信号与知识条目，并返回需要纳入引用的文章 id。"""
         tz = ZoneInfo(self.settings.app_timezone)
-        start_dt = datetime.combine(start, time.min, tzinfo=tz).astimezone(UTC)
-        end_dt = datetime.combine(end, time.max, tzinfo=tz).astimezone(UTC)
+        start_dt = datetime.combine(start, dtime.min, tzinfo=tz).astimezone(UTC)
+        end_dt = datetime.combine(end, dtime.max, tzinfo=tz).astimezone(UTC)
         topics = {int(t.id): t.name for t in db.scalars(select(Topic)).all()}
         entities = {int(e.id): e.canonical_name for e in db.scalars(select(Entity)).all()}
         signals = db.scalars(
@@ -453,8 +487,8 @@ class ReportAgent:
         self, db: Session, start: date, end: date, min_score: float, topic_id: int | None
     ) -> list[tuple[Article, Source]]:
         tz = ZoneInfo(self.settings.app_timezone)
-        start_dt = datetime.combine(start, time.min, tzinfo=tz).astimezone(UTC)
-        end_dt = datetime.combine(end, time.max, tzinfo=tz).astimezone(UTC)
+        start_dt = datetime.combine(start, dtime.min, tzinfo=tz).astimezone(UTC)
+        end_dt = datetime.combine(end, dtime.max, tzinfo=tz).astimezone(UTC)
         stmt = (
             select(Article, Source)
             .join(Source, Source.id == Article.source_id)
@@ -475,6 +509,235 @@ class ReportAgent:
                 Article.id.in_(select(ArticleTopic.article_id).where(ArticleTopic.topic_id == topic_id))
             )
         return [(row[0], row[1]) for row in db.execute(stmt).all()]
+
+    # ---------------------------------------------------------- interpretation
+    def _load_material(self, db: Session, article: Article) -> tuple[ArticleMaterial, Source | None]:
+        source = db.get(Source, article.source_id)
+        chunks = db.scalars(
+            select(ArticleChunk)
+            .where(ArticleChunk.article_id == article.id)
+            .order_by(ArticleChunk.chunk_index)
+            .limit(4)
+        ).all()
+        excerpt = " ".join(chunk.content for chunk in chunks)[:2400]
+        entities = list(
+            db.scalars(
+                select(Entity.canonical_name)
+                .join(ArticleEntity, ArticleEntity.entity_id == Entity.id)
+                .where(ArticleEntity.article_id == article.id)
+                .order_by(ArticleEntity.mention_count.desc().nullslast(), Entity.id)
+                .limit(12)
+            ).all()
+        )
+        event = db.get(Event, article.event_id) if article.event_id else None
+        key_points = [
+            {"point": str((item or {}).get("point") or ""), "evidence": str((item or {}).get("evidence") or "")}
+            for item in (article.key_points or [])
+            if isinstance(item, dict)
+        ]
+        material = ArticleMaterial(
+            article_id=int(article.id),
+            title=article.title,
+            url=article.url,
+            source_name=source.name if source else f"source#{article.source_id}",
+            credibility_tier=int(source.credibility_tier) if source else 4,
+            category=article.category or "other",
+            published_at=article.published_at.isoformat() if article.published_at else None,
+            summary=article.summary or "",
+            summary_zh=article.summary_zh or "",
+            key_points=key_points,
+            excerpt=excerpt,
+            entities=entities,
+            event_status=event.verification_status if event else None,
+            event_article_count=int(event.article_count) if event and event.article_count is not None else None,
+            final_score=float(article.final_score) if article.final_score is not None else None,
+            importance_score=float(article.importance_score) if article.importance_score is not None else None,
+            novelty_score=float(article.novelty_score) if article.novelty_score is not None else None,
+            credibility_score=float(article.credibility_score) if article.credibility_score is not None else None,
+        )
+        return material, source
+
+    def _generate_interpretation(
+        self, material: ArticleMaterial
+    ) -> tuple[dict[str, Any], str, str | None, str | None, int, int]:
+        """返回 (interpretation, generation_method, degraded_reason, model_version, tokens_in, tokens_out)。"""
+        tokens_in = tokens_out = 0
+        model_version: str | None = None
+        degraded_reason: str | None = None
+        interpretation: dict[str, Any] | None = None
+        method = "template"
+        available = getattr(self.llm, "available", None)
+        if available is not None and available("strong"):
+            feedback: str | None = None
+            for _ in range(2):
+                messages = build_interpret_messages(material, feedback=feedback)
+                try:
+                    resp = self.llm.chat("strong", messages, max_tokens=1200, temperature=0.2, json_mode=True)
+                except LLMError as exc:
+                    degraded_reason = f"LLM 调用失败: {exc}"[:300]
+                    break
+                tokens_in += int(resp.tokens_in or 0)
+                tokens_out += int(resp.tokens_out or 0)
+                model_version = resp.model or model_version
+                try:
+                    interpretation = parse_interpretation(resp.text or "", material)
+                    method = "llm"
+                    degraded_reason = None
+                    break
+                except ValueError as exc:
+                    degraded_reason = f"输出校验失败: {exc}"[:300]
+                    feedback = str(exc)[:500]
+        else:
+            degraded_reason = "未配置可用的强模型（LLM_STRONG_*）"
+        if interpretation is None:
+            interpretation = fallback_interpretation(material)
+            method = "template"
+            degraded_reason = degraded_reason or "模型输出未通过校验"
+        return interpretation, method, degraded_reason, model_version, tokens_in, tokens_out
+
+    def _interpret(self, ctx: AgentContext) -> dict[str, Any]:
+        if ctx.db is None:
+            raise AgentError("数据库会话不可用")
+        db = ctx.db
+        params = ctx.params or {}
+        article_id = params.get("article_id")
+        if not article_id:
+            raise AgentError("缺少 article_id")
+        article = db.get(Article, int(article_id))
+        if article is None:
+            raise AgentError(f"article {article_id} 不存在")
+        if article.duplicate_of is not None:
+            raise AgentError(f"article {article_id} 为重复条目（duplicate_of={article.duplicate_of}），不可解读")
+        if article.status not in ("analyzed", "reviewed"):
+            raise AgentError(f"article {article_id} 状态为 {article.status}，仅 analyzed/reviewed 可解读")
+
+        material, source = self._load_material(db, article)
+        scope = current_scope()
+        trace_id = scope.trace_id if scope else None
+        started = time.perf_counter()
+        with trace_scope(
+            trace_id,
+            run_id=ctx.run_id,
+            agent="report",
+            stage="interpret_article",
+            prompt_version=INTERPRET_PROMPT_VERSION,
+        ):
+            interpretation, method, degraded_reason, model_version, tokens_in, tokens_out = (
+                self._generate_interpretation(material)
+            )
+        latency_ms = int((time.perf_counter() - started) * 1000)
+        ctx.tokens_used += tokens_in + tokens_out
+
+        content = render_interpretation_markdown(
+            material,
+            interpretation,
+            generation_method=method,
+            degraded_reason=degraded_reason if method == "template" else None,
+        )
+        tz = ZoneInfo(self.settings.app_timezone)
+        anchor_dt = article.published_at or article.analyzed_at or article.created_at or datetime.now(UTC)
+        if anchor_dt.tzinfo is None:
+            anchor_dt = anchor_dt.replace(tzinfo=UTC)
+        anchor_date = anchor_dt.astimezone(tz).date()
+        title = f"{INTERPRET_REPORT_PREFIX}{article.title}"[:300]
+
+        report = find_article_interpretation_report(db, int(article.id), only_open=True)
+        if report is None:
+            report = Report(
+                report_type="custom",
+                title=title,
+                period_start=anchor_date,
+                period_end=anchor_date,
+                content_md=content,
+                status="reviewing",
+                agent_run_id=ctx.run_id,
+            )
+            db.add(report)
+            db.flush()
+        else:
+            report.title = title
+            report.period_start = anchor_date
+            report.period_end = anchor_date
+            report.content_md = content
+            report.status = "reviewing"
+            report.agent_run_id = ctx.run_id
+            db.execute(delete(ReportCitation).where(ReportCitation.report_id == report.id))
+        db.add(ReportCitation(report_id=report.id, ref_no=1, article_id=article.id))
+        db.commit()
+        db.refresh(report)
+
+        record_step(
+            db,
+            ctx.run_id,
+            agent_name="report",
+            tool_name="interpret_article",
+            input={"article_id": article.id, "prompt_version": INTERPRET_PROMPT_VERSION},
+            output={
+                "report_id": report.id,
+                "generation_method": method,
+                "degraded_reason": degraded_reason,
+                "recommendation": interpretation.get("recommendation"),
+                "evidence_dropped": interpretation.get("evidence_dropped", 0),
+                "citations": 1,
+            },
+            tokens_in=tokens_in,
+            tokens_out=tokens_out,
+            latency_ms=latency_ms,
+        )
+        ctx.step_no += 1
+
+        tracer = get_tracer(self.settings)
+        if trace_id and tracer.enabled:
+            tracer.span(
+                trace_id,
+                "report.interpret_article",
+                input={"article_id": article.id, "prompt_version": INTERPRET_PROMPT_VERSION},
+                output={
+                    "report_id": report.id,
+                    "status": report.status,
+                    "generation_method": method,
+                    "recommendation": interpretation.get("recommendation"),
+                    "citations": 1,
+                    "evidence_dropped": interpretation.get("evidence_dropped", 0),
+                },
+                metadata={
+                    "run_id": ctx.run_id,
+                    "article_id": article.id,
+                    "report_id": report.id,
+                    "report_type": "custom",
+                    "generation_method": method,
+                    "model_version": model_version,
+                    "prompt_version": INTERPRET_PROMPT_VERSION,
+                    "degraded_reason": degraded_reason,
+                    "tokens_in": tokens_in,
+                    "tokens_out": tokens_out,
+                    "latency_ms": latency_ms,
+                },
+            ).end()
+
+        citation = {
+            "ref_no": 1,
+            "article_id": article.id,
+            "title": article.title,
+            "url": article.url,
+            "source_name": source.name if source else None,
+            "credibility_tier": int(source.credibility_tier) if source else None,
+            "published_at": article.published_at.isoformat() if article.published_at else None,
+        }
+        return {
+            "article_id": int(article.id),
+            "report_id": int(report.id),
+            "status": report.status,
+            "generation_method": method,
+            "degraded_reason": degraded_reason,
+            "model_version": model_version,
+            "prompt_version": INTERPRET_PROMPT_VERSION,
+            "tokens_in": tokens_in,
+            "tokens_out": tokens_out,
+            "interpretation": interpretation,
+            "content_md": content,
+            "citations": [citation],
+        }
 
     # ---------------------------------------------------------------------- qa
     def _qa(self, ctx: AgentContext) -> dict[str, Any]:

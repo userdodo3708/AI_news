@@ -1,0 +1,78 @@
+{
+  "checked_at": "2026-12-17T00:57:37.165700+00:00",
+  "user_agent": "AIRadarBot/0.1 (+contact-pending)",
+  "summary": {
+    "ok": 3,
+    "degraded": 0,
+    "blocked": 0,
+    "broken": 0
+  },
+  "results": [
+    {
+      "key": "eu_ai_act",
+      "name": "欧盟 AI Act 官方信息",
+      "fetch_method": "html",
+      "homepage_url": "https://artificialintelligenceact.eu/",
+      "credibility_tier": 1,
+      "checks": {
+        "robots": {
+          "allowed": true,
+          "note": "robots 允许"
+        },
+        "html": {
+          "http_status": 200,
+          "title": "EU Artificial Intelligence Act | Up-to-date developments and analyses of the EU AI Act",
+          "text_length": 16432,
+          "final_url": "https://artificialintelligenceact.eu/",
+          "ok": true
+        }
+      },
+      "discovered_feed_url": null,
+      "status": "ok"
+    },
+    {
+      "key": "nist_ai",
+      "name": "NIST AI",
+      "fetch_method": "html",
+      "homepage_url": "https://www.nist.gov/artificial-intelligence",
+      "credibility_tier": 1,
+      "checks": {
+        "robots": {
+          "allowed": true,
+          "note": "robots 允许"
+        },
+        "html": {
+          "http_status": 200,
+          "title": "Super intelligence | NISTLock",
+          "text_length": 7737,
+          "final_url": "https://www.nist.gov/artificial-intelligence",
+          "ok": true
+        }
+      },
+      "discovered_feed_url": null,
+      "status": "ok"
+    },
+    {
+      "key": "cac_gov_cn",
+      "name": "国家网信办",
+      "fetch_method": "html",
+      "homepage_url": "http://www.cac.gov.cn/",
+      "credibility_tier": 1,
+      "checks": {
+        "robots": {
+          "allowed": true,
+          "note": "robots.txt HTTP 307，视为无限制"
+        },
+        "html": {
+          "http_status": 200,
+          "title": "中央网络安全和信息化委员会办公室",
+          "text_length": 4307,
+          "final_url": "https://www.cac.gov.cn/",
+          "ok": true
+        }
+      },
+      "discovered_feed_url": null,
+      "status": "ok"
+    }
+  ]
+}

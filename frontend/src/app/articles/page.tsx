@@ -1,11 +1,11 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { Alert, Card, Input, Select, Space, Table, Tag, Typography } from "antd";
+import { Alert, Card, Input, List, Select, Space, Table, Tag, Typography } from "antd";
 import Link from "next/link";
 import { useState } from "react";
 
-import { listArticles, type Article } from "@/lib/api";
+import { listArticles, listRecommendedArticles, type Article } from "@/lib/api";
 
 const CATEGORY_OPTIONS = [
   { value: "", label: "全部分类" },
@@ -39,6 +39,10 @@ export default function ArticlesPage() {
         page,
         page_size: pageSize,
       }),
+  });
+  const recommendedQuery = useQuery({
+    queryKey: ["recommended-articles"],
+    queryFn: () => listRecommendedArticles({ limit: 5, days: 7 }),
   });
 
   const columns = [
@@ -85,10 +89,47 @@ export default function ArticlesPage() {
   ];
 
   return (
-    <Card>
-      <Typography.Title level={3} style={{ marginTop: 0 }}>
-        资讯流
-      </Typography.Title>
+    <Space direction="vertical" size={16} style={{ width: "100%" }}>
+      <Card
+        title="重点推荐"
+        extra={<Typography.Text type="secondary">最近 7 天 · 综合评分 ≥ {recommendedQuery.data?.featured_threshold ?? 75}</Typography.Text>}
+      >
+        {recommendedQuery.isError ? (
+          <Alert type="error" showIcon message={(recommendedQuery.error as Error).message} />
+        ) : (
+          <List
+            loading={recommendedQuery.isLoading}
+            dataSource={recommendedQuery.data?.items ?? []}
+            locale={{ emptyText: "最近 7 天暂无达到重点推荐阈值（≥75）的资讯" }}
+            renderItem={(item) => (
+              <List.Item>
+                <Space direction="vertical" size={4} style={{ width: "100%" }}>
+                  <Space wrap>
+                    <Tag color={item.recommendation.level === "重点推荐" ? "red" : "orange"}>
+                      {item.recommendation.level}
+                    </Tag>
+                    <Link href={`/articles/${item.id}`}>{item.title}</Link>
+                    <Typography.Text type="secondary">
+                      {item.source?.name ?? `source#${item.source?.id}`} · T{item.source?.credibility_tier ?? "-"} ·{" "}
+                      {item.final_score != null ? item.final_score.toFixed(2) : "-"} 分
+                    </Typography.Text>
+                  </Space>
+                  <Typography.Paragraph ellipsis={{ rows: 2 }} style={{ marginBottom: 0 }}>
+                    {item.summary_zh || item.summary}
+                  </Typography.Paragraph>
+                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                    {item.recommendation.reasons.join(" · ")}
+                  </Typography.Text>
+                </Space>
+              </List.Item>
+            )}
+          />
+        )}
+      </Card>
+      <Card>
+        <Typography.Title level={3} style={{ marginTop: 0 }}>
+          资讯流
+        </Typography.Title>
       <Space wrap style={{ marginBottom: 16 }}>
         <Input.Search
           placeholder="搜索标题或摘要"
@@ -136,6 +177,7 @@ export default function ArticlesPage() {
           showSizeChanger: false,
         }}
       />
-    </Card>
+      </Card>
+    </Space>
   );
 }

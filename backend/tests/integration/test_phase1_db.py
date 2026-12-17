@@ -292,3 +292,133 @@ def test_phase1_search_report_review_qa_and_api(phase1_env):
             action="review",
         )
         assert bad["verdict"] == "fail" and report.status == "rejected"
+
+
+def test_article_interpretation_and_recommendations_db(phase1_env, monkeypatch):
+    """FR-RPT-01：重点推荐列表 + 单条解读（LLM / 待证实降级 / 模板降级）与缓存读取。"""
+    import json
+
+    import app.api.v1.articles as articles_api
+
+    good_content = "模型发布：OpenAI 发布新模型，推理能力提升，支持工具调用。"
+
+    def _payload(**overrides):
+        payload = {
+            "headline": "OpenAI 发布推理与工具调用更强的新模型",
+            "what_happened": "OpenAI 发布新模型，推理能力提升并支持工具调用。",
+            "why_it_matters": ["推理能力提升，有利于智能体应用"],
+            "key_points": [
+                {"point": "推理能力提升", "evidence": good_content[:30]},
+                {"point": "编造要点", "evidence": "材料中并不存在的证据片段内容"},
+            ],
+            "who_should_care": ["AI 应用开发者"],
+            "reliability_note": "来源为 T1 一手来源。",
+            "recommendation": "重点关注",
+        }
+        payload.update(overrides)
+        return json.dumps(payload, ensure_ascii=False)
+
+    fake_llm = FakeLLM([text_response(_payload(), tokens_in=120, tokens_out=80)])
+    monkeypatch.setattr(articles_api, "LLMClient", lambda settings: fake_llm)
+
+    def override_db():
+        with SessionLocal() as session:
+            yield session
+
+    fastapi_app.dependency_overrides[get_db] = override_db
+    try:
+        client = TestClient(fastapi_app)
+
+        # 重点推荐：good_id ≥ 75 为重点推荐；未生成解读时 interpretation_report_id 为空
+        rec = client.get("/api/v1/articles/recommended", params={"days": 0, "min_score": 60})
+        assert rec.status_code == 200
+        rec_body = rec.json()
+        good_item = next(item for item in rec_body["items"] if item["id"] == phase1_env.good_id)
+        assert good_item["recommendation"]["level"] == "重点推荐"
+        assert good_item["recommendation"]["is_featured"] is True
+        assert any("82.00" in reason for reason in good_item["recommendation"]["reasons"])
+        assert good_item["interpretation_report_id"] is None
+
+        # 尚未生成解读 → 404
+        assert client.get(f"/api/v1/articles/{phase1_env.good_id}/interpretation").status_code == 404
+        assert client.post("/api/v1/articles/99999999/interpret").status_code == 404
+
+        # 生成单条解读（LLM 输出 1 条合法证据 + 1 条编造证据被丢弃）
+        resp = client.post(f"/api/v1/articles/{phase1_env.good_id}/interpret")
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        report_id = body["report_id"]
+        assert body["run_id"] and body["generation_method"] == "llm"
+        assert body["interpretation"]["recommendation"] == "重点关注"
+        assert body["interpretation"]["evidence_dropped"] == 1
+        assert len(body["interpretation"]["key_points"]) == 1
+        assert body["status"] == "reviewing"
+        assert body["review"]["verdict"] == "pass"
+        assert body["citations"][0]["article_id"] == phase1_env.good_id
+        assert "单篇解读｜" in body["content_md"] and "[1]" in body["content_md"]
+
+        with SessionLocal() as db:
+            report = db.get(Report, report_id)
+            assert report is not None and report.report_type == "custom" and report.status == "reviewing"
+            citations = db.scalars(select(ReportCitation).where(ReportCitation.report_id == report_id)).all()
+            assert [(c.ref_no, c.article_id) for c in citations] == [(1, phase1_env.good_id)]
+            review = db.scalar(
+                select(Review).where(Review.target_type == "report", Review.target_id == report_id).limit(1)
+            )
+            assert review is not None and review.check_type == "citation_check" and review.verdict == "pass"
+            run = db.get(AgentRun, body["run_id"])
+            assert run is not None and run.status == "succeeded" and run.tokens_used == 200
+            assert run.langfuse_trace_id
+
+        # GET 缓存解读（结构化还原）
+        cached = client.get(f"/api/v1/articles/{phase1_env.good_id}/interpretation")
+        assert cached.status_code == 200
+        cached_body = cached.json()
+        assert cached_body["report_id"] == report_id
+        assert cached_body["generation_method"] == "llm"
+        assert cached_body["interpretation"]["headline"] == body["interpretation"]["headline"]
+        assert cached_body["interpretation"]["key_points"] == body["interpretation"]["key_points"]
+        assert cached_body["citations"][0]["ref_no"] == 1
+
+        # 推荐列表回显最新解读报告 id
+        rec2 = client.get("/api/v1/articles/recommended", params={"days": 0, "min_score": 60})
+        good_again = next(item for item in rec2.json()["items"] if item["id"] == phase1_env.good_id)
+        assert good_again["interpretation_report_id"] == report_id
+
+        # T3 待证实文章：模型给「重点关注」会被降级为「一般了解」并注明待证实
+        unverified_content = "社区传闻：某团队将开源新的智能体框架，尚未获得官方确认。"
+        unverified_llm = FakeLLM(
+            [
+                text_response(
+                    _payload(
+                        headline="社区传闻某团队将开源智能体框架",
+                        what_happened="某团队将开源新的智能体框架，尚未获得官方确认。",
+                        why_it_matters=["可能影响智能体框架生态"],
+                        key_points=[{"point": "将开源新框架", "evidence": unverified_content[:30]}],
+                        reliability_note="来源为社区讨论。",
+                        recommendation="重点关注",
+                    )
+                )
+            ]
+        )
+        monkeypatch.setattr(articles_api, "LLMClient", lambda settings: unverified_llm)
+        t3_resp = client.post(f"/api/v1/articles/{phase1_env.unverified_id}/interpret")
+        assert t3_resp.status_code == 200, t3_resp.text
+        t3_body = t3_resp.json()
+        assert t3_body["interpretation"]["recommendation"] == "一般了解"
+        assert "待证实" in t3_body["interpretation"]["reliability_note"]
+
+        # 模型不可用 → 模板降级，并复用未发布的同一解读报告（不重复建报告）
+        no_llm = FakeLLM([], available=False)
+        monkeypatch.setattr(articles_api, "LLMClient", lambda settings: no_llm)
+        fallback_resp = client.post(f"/api/v1/articles/{phase1_env.good_id}/interpret")
+        assert fallback_resp.status_code == 200, fallback_resp.text
+        fallback_body = fallback_resp.json()
+        assert fallback_body["generation_method"] == "template"
+        assert fallback_body["report_id"] == report_id
+        assert "未配置" in (fallback_body["degraded_reason"] or "")
+        assert fallback_body["interpretation"]["what_happened"] == f"模型发布 {phase1_env.key} 中文摘要"
+        cached2 = client.get(f"/api/v1/articles/{phase1_env.good_id}/interpretation").json()
+        assert cached2["generation_method"] == "template" and cached2["report_id"] == report_id
+    finally:
+        fastapi_app.dependency_overrides.clear()
