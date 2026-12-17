@@ -5,6 +5,11 @@ on:
     branches: [main, master, develop]
   pull_request:
   workflow_dispatch:
+    inputs:
+      run_llm_smoke:
+        description: "运行真实 LLM 冒烟（需在仓库 Secrets 配置 LLM_*）"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -79,6 +84,9 @@ jobs:
             psql -h localhost -U airadar -d airadar -v ON_ERROR_STOP=1 < ../schema.sql
       - name: Pytest (with PostgreSQL)
         run: pytest -q
+      - name: Eval regression gate (--compare)
+        # 无历史评估批次时自动跳过（insufficient_batches），不阻塞；有批次时任一任务回退 > 0.05 则失败
+        run: python scripts/eval_regression.py --compare --fail-on-regression --max-regression 0.05
 
   frontend:
     name: Frontend typecheck & build
@@ -110,3 +118,43 @@ jobs:
           cp .env.example .env
           docker compose --env-file .env -f deploy/docker-compose.yml config --quiet
           docker compose --env-file .env -f deploy/docker-compose.yml --profile frontend config --quiet
+
+  llm-smoke:
+    # 可选：workflow_dispatch 勾选 run_llm_smoke 且仓库 Secrets 已配置 LLM_* 时运行；不阻塞常规 CI
+    name: Optional real-LLM smoke
+    if: github.event_name == 'workflow_dispatch' && inputs.run_llm_smoke
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      LLM_SMALL_PROVIDER: ${{ secrets.LLM_SMALL_PROVIDER }}
+      LLM_SMALL_MODEL: ${{ secrets.LLM_SMALL_MODEL }}
+      LLM_SMALL_API_KEY: ${{ secrets.LLM_SMALL_API_KEY }}
+      LLM_SMALL_BASE_URL: ${{ secrets.LLM_SMALL_BASE_URL }}
+      LLM_MEDIUM_PROVIDER: ${{ secrets.LLM_MEDIUM_PROVIDER }}
+      LLM_MEDIUM_MODEL: ${{ secrets.LLM_MEDIUM_MODEL }}
+      LLM_MEDIUM_API_KEY: ${{ secrets.LLM_MEDIUM_API_KEY }}
+      LLM_MEDIUM_BASE_URL: ${{ secrets.LLM_MEDIUM_BASE_URL }}
+      LLM_STRONG_PROVIDER: ${{ secrets.LLM_STRONG_PROVIDER }}
+      LLM_STRONG_MODEL: ${{ secrets.LLM_STRONG_MODEL }}
+      LLM_STRONG_API_KEY: ${{ secrets.LLM_STRONG_API_KEY }}
+      LLM_STRONG_BASE_URL: ${{ secrets.LLM_STRONG_BASE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/pyproject.toml
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev,agent,collector,storage,mcp]"
+      - name: Smoke LLM tiers
+        run: |
+          if [ -z "$LLM_SMALL_MODEL" ]; then
+            echo "未配置 LLM_SMALL_* Secrets，跳过真实模型冒烟"
+            exit 0
+          fi
+          python scripts/smoke_llm.py --skip-embedding

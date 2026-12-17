@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
-from app.api.v1 import articles, entities, knowledge, reports, reviews, runs, search, sources, subscriptions, trends
+from app.api.v1 import articles, auth, entities, knowledge, reports, reviews, runs, search, sources, subscriptions, trends
+from app.core.config import get_settings
 from app.services.heat import DEFAULT_HEAT_FORMULA
+from app.services.pricing import pricing_table
 from app.services.scoring import (
     DEFAULT_SUBSCRIPTION_MIN_SCORE,
     SCORING_VERSION,
@@ -16,6 +18,8 @@ from app.services.scoring import (
 )
 
 router = APIRouter()
+router.include_router(auth.router)
+router.include_router(auth.me_router)
 router.include_router(runs.router)
 router.include_router(articles.router)
 router.include_router(sources.router)
@@ -50,3 +54,9 @@ def scoring_meta() -> dict:
 def heat_meta() -> dict:
     f = DEFAULT_HEAT_FORMULA
     return {"version": f.version, "a": f.a, "b": f.b, "c": f.c, "d": f.d}
+
+
+@router.get("/meta/pricing", tags=["meta"])
+def pricing_meta() -> dict:
+    """模型单价表与版本（TD-09）：用于核对 cost_usd 口径。"""
+    return pricing_table(get_settings())

@@ -559,9 +559,10 @@ class ReportAgent:
 
     def _generate_interpretation(
         self, material: ArticleMaterial
-    ) -> tuple[dict[str, Any], str, str | None, str | None, int, int]:
-        """返回 (interpretation, generation_method, degraded_reason, model_version, tokens_in, tokens_out)。"""
+    ) -> tuple[dict[str, Any], str, str | None, str | None, int, int, float]:
+        """返回 (interpretation, method, degraded_reason, model_version, tokens_in, tokens_out, cost_usd)。"""
         tokens_in = tokens_out = 0
+        cost_usd = 0.0
         model_version: str | None = None
         degraded_reason: str | None = None
         interpretation: dict[str, Any] | None = None
@@ -578,6 +579,7 @@ class ReportAgent:
                     break
                 tokens_in += int(resp.tokens_in or 0)
                 tokens_out += int(resp.tokens_out or 0)
+                cost_usd += float(getattr(resp, "cost_usd", 0.0) or 0.0)
                 model_version = resp.model or model_version
                 try:
                     interpretation = parse_interpretation(resp.text or "", material)
@@ -593,7 +595,7 @@ class ReportAgent:
             interpretation = fallback_interpretation(material)
             method = "template"
             degraded_reason = degraded_reason or "模型输出未通过校验"
-        return interpretation, method, degraded_reason, model_version, tokens_in, tokens_out
+        return interpretation, method, degraded_reason, model_version, tokens_in, tokens_out, round(cost_usd, 6)
 
     def _interpret(self, ctx: AgentContext) -> dict[str, Any]:
         if ctx.db is None:
@@ -622,7 +624,7 @@ class ReportAgent:
             stage="interpret_article",
             prompt_version=INTERPRET_PROMPT_VERSION,
         ):
-            interpretation, method, degraded_reason, model_version, tokens_in, tokens_out = (
+            interpretation, method, degraded_reason, model_version, tokens_in, tokens_out, cost_usd = (
                 self._generate_interpretation(material)
             )
         latency_ms = int((time.perf_counter() - started) * 1000)
@@ -683,6 +685,7 @@ class ReportAgent:
             tokens_in=tokens_in,
             tokens_out=tokens_out,
             latency_ms=latency_ms,
+            cost_usd=cost_usd,
         )
         ctx.step_no += 1
 
@@ -792,6 +795,7 @@ class ReportAgent:
             },
             tokens_in=int(result["tokens_in"]),
             tokens_out=int(result["tokens_out"]),
+            cost_usd=float(result.get("cost_usd") or 0.0),
         )
         ctx.step_no += 1
         return result

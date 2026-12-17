@@ -17,7 +17,8 @@ from sqlalchemy import delete, select, text
 
 from app.agents.report import ReportAgent
 from app.agents.reviewer import ReviewerAgent
-from app.core.config import Settings
+from app.core.config import Settings, get_settings
+from app.core.security import create_access_token, hash_password
 from app.db.models import (
     AgentRun,
     Article,
@@ -27,6 +28,7 @@ from app.db.models import (
     ReportCitation,
     Review,
     Source,
+    User,
 )
 from app.db.session import SessionLocal, get_db
 from app.main import app as fastapi_app
@@ -164,12 +166,26 @@ def phase1_env():
             "社区传闻：某团队将开源新的智能体框架，尚未获得官方确认。",
             55.0,
         )
+
+        # 写接口/审核接口已接入 RBAC：测试使用 editor 角色的 access token
+        editor = User(
+            email=f"editor-{key}@ai-radar.local",
+            display_name="测试编辑",
+            role="editor",
+            password_hash=hash_password("test-pass"),
+            is_active=True,
+        )
+        db.add(editor)
+        db.commit()
+        db.refresh(editor)
+        editor_headers = {"Authorization": f"Bearer {create_access_token(editor, get_settings())}"}
     yield SimpleNamespace(
         key=key,
         source_t1=source_t1.id,
         source_t3=source_t3.id,
         good_id=good_id,
         unverified_id=unverified_id,
+        editor_headers=editor_headers,
     )
 
     with SessionLocal() as db:
@@ -190,6 +206,7 @@ def phase1_env():
         db.execute(delete(Source).where(Source.name.like(f"%{key}%")))
         if run_ids:
             db.execute(delete(AgentRun).where(AgentRun.id.in_(run_ids)))
+        db.execute(delete(User).where(User.email == f"editor-{key}@ai-radar.local"))
         db.commit()
 
 
@@ -279,7 +296,7 @@ def test_phase1_search_report_review_qa_and_api(phase1_env):
             assert sources.status_code == 200 and sources.json()["total"] >= 2
             report_resp = client.get(f"/api/v1/reports/{report.id}")
             assert report_resp.status_code == 200 and report_resp.json()["citations"]
-            pending = client.get("/api/v1/reviews/pending")
+            pending = client.get("/api/v1/reviews/pending", headers=phase1_env.editor_headers)
             assert pending.status_code == 200 and isinstance(pending.json()["reports"], list)
         finally:
             fastapi_app.dependency_overrides.clear()
@@ -341,10 +358,10 @@ def test_article_interpretation_and_recommendations_db(phase1_env, monkeypatch):
 
         # 尚未生成解读 → 404
         assert client.get(f"/api/v1/articles/{phase1_env.good_id}/interpretation").status_code == 404
-        assert client.post("/api/v1/articles/99999999/interpret").status_code == 404
+        assert client.post("/api/v1/articles/99999999/interpret", headers=phase1_env.editor_headers).status_code == 404
 
         # 生成单条解读（LLM 输出 1 条合法证据 + 1 条编造证据被丢弃）
-        resp = client.post(f"/api/v1/articles/{phase1_env.good_id}/interpret")
+        resp = client.post(f"/api/v1/articles/{phase1_env.good_id}/interpret", headers=phase1_env.editor_headers)
         assert resp.status_code == 200, resp.text
         body = resp.json()
         report_id = body["report_id"]
@@ -402,7 +419,9 @@ def test_article_interpretation_and_recommendations_db(phase1_env, monkeypatch):
             ]
         )
         monkeypatch.setattr(articles_api, "LLMClient", lambda settings: unverified_llm)
-        t3_resp = client.post(f"/api/v1/articles/{phase1_env.unverified_id}/interpret")
+        t3_resp = client.post(
+            f"/api/v1/articles/{phase1_env.unverified_id}/interpret", headers=phase1_env.editor_headers
+        )
         assert t3_resp.status_code == 200, t3_resp.text
         t3_body = t3_resp.json()
         assert t3_body["interpretation"]["recommendation"] == "一般了解"
@@ -411,7 +430,9 @@ def test_article_interpretation_and_recommendations_db(phase1_env, monkeypatch):
         # 模型不可用 → 模板降级，并复用未发布的同一解读报告（不重复建报告）
         no_llm = FakeLLM([], available=False)
         monkeypatch.setattr(articles_api, "LLMClient", lambda settings: no_llm)
-        fallback_resp = client.post(f"/api/v1/articles/{phase1_env.good_id}/interpret")
+        fallback_resp = client.post(
+            f"/api/v1/articles/{phase1_env.good_id}/interpret", headers=phase1_env.editor_headers
+        )
         assert fallback_resp.status_code == 200, fallback_resp.text
         fallback_body = fallback_resp.json()
         assert fallback_body["generation_method"] == "template"

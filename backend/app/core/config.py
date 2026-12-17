@@ -84,11 +84,26 @@ class Settings(BaseSettings):
     llm_strong_api_key: str | None = None
     llm_strong_base_url: str | None = None
 
-    # ---- 认证（Q6）----
+    # ---- 认证（Q6 / NFR-SEC-01）----
     jwt_secret: str = "change-me-in-production"
     jwt_algorithm: str = "HS256"
     jwt_access_ttl_minutes: int = 30
     jwt_refresh_ttl_days: int = 7
+    # 登录名省略域名时自动补全的邮箱域（如 admin → admin@ai-radar.local）
+    auth_email_domain: str = "ai-radar.local"
+    # 初始账号密码（TD-D26）：生产环境必须显式提供强密码或由脚本随机生成，不提供则拒绝创建默认账号
+    bootstrap_admin_password: str | None = None
+    bootstrap_user_password: str | None = None
+    password_min_length: int = 10
+
+    # ---- 成本核算（TD-09：单价表，USD / 1K tokens；0 表示未配置，cost_usd 记为 0）----
+    pricing_version: str = "pricing_v1"
+    llm_small_input_price_per_1k: float = 0.0
+    llm_small_output_price_per_1k: float = 0.0
+    llm_medium_input_price_per_1k: float = 0.0
+    llm_medium_output_price_per_1k: float = 0.0
+    llm_strong_input_price_per_1k: float = 0.0
+    llm_strong_output_price_per_1k: float = 0.0
 
     # ---- 可观测性（Q8）----
     langfuse_host: str | None = None
@@ -179,9 +194,6 @@ class Settings(BaseSettings):
     smtp_password: str = ""
     smtp_from: str = ""
     smtp_use_tls: bool = True
-
-    # ---- Webhook 回调 ----
-    webhook_signing_secret: str | None = None
 
     def llm(self, tier: LLMTier) -> LLMConfig:
         return LLMConfig(

@@ -21,6 +21,7 @@ import httpx
 
 from app.core.config import LLMConfig, LLMTier, Settings, get_settings
 from app.core.observability import current_scope, get_tracer, summarize_messages
+from app.services.pricing import cost_details, estimate_cost
 
 ANTHROPIC_VERSION = "2023-06-01"
 DEFAULT_OPENAI_COMPAT_BASES = {
@@ -58,6 +59,7 @@ class LLMResponse:
     model: str = ""
     provider: str = ""
     latency_ms: int = 0
+    cost_usd: float = 0.0
 
 
 def extract_json(text: str) -> dict[str, Any]:
@@ -150,17 +152,19 @@ class LLMClient:
                     },
                 ).end()
             raise
+        resp.cost_usd = estimate_cost(self.settings, tier, resp.tokens_in, resp.tokens_out)
         if obs is not None:
             output: Any = (
                 resp.text[:1500]
                 if resp.text
                 else {"tool_calls": [{"name": tc.name, "arguments": tc.arguments} for tc in resp.tool_calls]}
             )
-            obs.update(
-                output=output,
-                model=resp.model or cfg.model,
-                usage_details={"input": resp.tokens_in, "output": resp.tokens_out, "total": resp.tokens_in + resp.tokens_out},
-                metadata={
+            details = cost_details(self.settings, tier, resp.tokens_in, resp.tokens_out)
+            update_kwargs: dict[str, Any] = {
+                "output": output,
+                "model": resp.model or cfg.model,
+                "usage_details": {"input": resp.tokens_in, "output": resp.tokens_out, "total": resp.tokens_in + resp.tokens_out},
+                "metadata": {
                     "run_id": scope.run_id if scope else None,
                     "provider": resp.provider or cfg.provider,
                     "model": resp.model or cfg.model,
@@ -168,8 +172,13 @@ class LLMClient:
                     "latency_ms": resp.latency_ms,
                     "tokens_in": resp.tokens_in,
                     "tokens_out": resp.tokens_out,
+                    "cost_usd": resp.cost_usd,
+                    "pricing_version": self.settings.pricing_version,
                 },
-            )
+            }
+            if details:
+                update_kwargs["cost_details"] = details
+            obs.update(**update_kwargs)
             obs.end()
         return resp
 

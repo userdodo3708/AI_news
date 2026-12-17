@@ -9,7 +9,7 @@ CREATE EXTENSION IF NOT EXISTS vector;
 CREATE EXTENSION IF NOT EXISTS pg_trgm;
 
 -- ---------------------------------------------------------------------
--- 0. 用户（最小化，后续可接入正式认证）
+-- 0. 用户（内置邮箱密码认证 + RBAC：admin / editor / viewer，NFR-SEC-01）
 -- ---------------------------------------------------------------------
 CREATE TABLE users (
     id            BIGSERIAL PRIMARY KEY,
@@ -478,3 +478,15 @@ CREATE TABLE eval_results (
 ALTER TABLE crawl_runs       ADD CONSTRAINT fk_crawl_runs_agent_run  FOREIGN KEY (agent_run_id)   REFERENCES agent_runs(id) ON DELETE SET NULL;
 ALTER TABLE knowledge_items  ADD CONSTRAINT fk_knowledge_agent_run   FOREIGN KEY (created_by_run) REFERENCES agent_runs(id) ON DELETE SET NULL;
 ALTER TABLE reports          ADD CONSTRAINT fk_reports_agent_run     FOREIGN KEY (agent_run_id)   REFERENCES agent_runs(id) ON DELETE SET NULL;
+
+-- ---------------------------------------------------------------------
+-- 12. 默认账号（NFR-SEC-01 / FR-API-08 / TD-D26）
+--     不再在 schema.sql 中写入固定弱密码账号，避免生产初始化即产生可猜解口令。
+--     开发/验收（APP_ENV!=production）：
+--         cd backend && python scripts/seed_users.py
+--         → admin / 123456（role=admin）、user001 / 123456（role=viewer）
+--     生产（APP_ENV=production）：
+--         python scripts/seed_users.py --random
+--         或 python scripts/create_user.py --email admin --random --role admin
+--         密码以 Argon2id 哈希写入 users.password_hash，随机密码仅打印一次。
+-- ---------------------------------------------------------------------

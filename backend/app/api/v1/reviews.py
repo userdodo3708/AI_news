@@ -12,7 +12,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.observability import get_tracer
-from app.db.models import AgentRun, Article, Report, Review
+from app.core.security import require_editor
+from app.db.models import AgentRun, Article, Report, Review, User
 from app.db.session import get_db
 
 logger = logging.getLogger(__name__)
@@ -90,6 +91,7 @@ def list_reviews(
     verdict: str | None = None,
     limit: int = 50,
     offset: int = 0,
+    user: User = Depends(require_editor),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     stmt = select(Review).order_by(Review.id.desc()).offset(offset).limit(max(1, min(limit, 200)))
@@ -101,7 +103,9 @@ def list_reviews(
 
 
 @router.get("/pending")
-def pending_reviews(limit: int = 20, db: Session = Depends(get_db)) -> dict[str, Any]:
+def pending_reviews(
+    limit: int = 20, user: User = Depends(require_editor), db: Session = Depends(get_db)
+) -> dict[str, Any]:
     reports = db.scalars(
         select(Report).where(Report.status == "reviewing").order_by(Report.id.desc()).limit(max(1, min(limit, 100)))
     ).all()
@@ -137,7 +141,11 @@ def pending_reviews(limit: int = 20, db: Session = Depends(get_db)) -> dict[str,
 
 
 @router.post("", status_code=201)
-def submit_human_review(body: HumanReviewCreate, db: Session = Depends(get_db)) -> dict[str, Any]:
+def submit_human_review(
+    body: HumanReviewCreate,
+    user: User = Depends(require_editor),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
     if body.target_type == "report":
         target = db.get(Report, body.target_id)
         if target is None:
@@ -168,6 +176,7 @@ def submit_human_review(body: HumanReviewCreate, db: Session = Depends(get_db)) 
         verdict=body.verdict,
         details=body.details or {},
         reviewer_type="human",
+        reviewer_id=int(user.id),
     )
     db.add(review)
     db.commit()

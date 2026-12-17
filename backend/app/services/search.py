@@ -394,6 +394,7 @@ def answer_question(
             "vector_ok": search["vector_ok"],
             "tokens_in": 0,
             "tokens_out": 0,
+            "cost_usd": 0.0,
             "model": None,
         }
     if not llm.available("strong"):
@@ -430,5 +431,6 @@ def answer_question(
         "vector_ok": search["vector_ok"],
         "tokens_in": resp.tokens_in,
         "tokens_out": resp.tokens_out,
+        "cost_usd": float(getattr(resp, "cost_usd", 0.0) or 0.0),
         "model": model_name,
     }

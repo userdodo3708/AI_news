@@ -1,3 +1,12 @@
+import {
+  clearAuthSession,
+  getAccessToken,
+  getRefreshToken,
+  saveAuthSession,
+  type AuthUser,
+  type TokenResponse,
+} from "./auth";
+
 export const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000";
 
 export type HealthResponse = { status: string; version: string };
@@ -6,12 +15,58 @@ export async function fetchHealth(signal?: AbortSignal): Promise<HealthResponse>
   return apiFetch<HealthResponse>("/healthz", { signal });
 }
 
+let refreshInFlight: Promise<string | null> | null = null;
+
+async function refreshAccessToken(): Promise<string | null> {
+  const refreshToken = getRefreshToken();
+  if (!refreshToken) return null;
+  if (!refreshInFlight) {
+    refreshInFlight = (async () => {
+      try {
+        const resp = await fetch(`${API_BASE_URL}/api/v1/auth/refresh`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ refresh_token: refreshToken }),
+          cache: "no-store",
+        });
+        if (!resp.ok) {
+          clearAuthSession();
+          return null;
+        }
+        const session = (await resp.json()) as TokenResponse;
+        saveAuthSession(session);
+        return session.access_token;
+      } catch {
+        return null;
+      } finally {
+        refreshInFlight = null;
+      }
+    })();
+  }
+  return refreshInFlight;
+}
+
+function buildHeaders(init: RequestInit | undefined, token: string | null): Headers {
+  const headers = new Headers(init?.headers);
+  if (!headers.has("Content-Type")) headers.set("Content-Type", "application/json");
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  return headers;
+}
+
 export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
-  const resp = await fetch(`${API_BASE_URL}${path}`, {
-    ...init,
-    headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
-    cache: "no-store",
-  });
+  const isAuthEndpoint = path.startsWith("/api/v1/auth/");
+  const request = (token: string | null) =>
+    fetch(`${API_BASE_URL}${path}`, {
+      ...init,
+      headers: buildHeaders(init, isAuthEndpoint ? null : token),
+      cache: "no-store",
+    });
+
+  let resp = await request(getAccessToken());
+  if (resp.status === 401 && !isAuthEndpoint) {
+    const refreshed = await refreshAccessToken();
+    if (refreshed) resp = await request(refreshed);
+  }
   if (!resp.ok) {
     let detail = `HTTP ${resp.status}`;
     try {
@@ -23,6 +78,17 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
     throw new Error(detail);
   }
   return (await resp.json()) as T;
+}
+
+export function loginRequest(email: string, password: string): Promise<TokenResponse> {
+  return apiFetch<TokenResponse>("/api/v1/auth/login", {
+    method: "POST",
+    body: JSON.stringify({ email, password }),
+  });
+}
+
+export function fetchMe(): Promise<AuthUser> {
+  return apiFetch<AuthUser>("/api/v1/me");
 }
 
 export type SourceRef = { id: number; name?: string; credibility_tier?: number };

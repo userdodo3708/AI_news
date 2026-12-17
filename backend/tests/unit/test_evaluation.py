@@ -8,6 +8,7 @@ from app.services.evaluation import (
     evidence_locatable,
     mean_or_none,
     not_found_rate,
+    regression_gate,
 )
 
 
@@ -83,4 +84,28 @@ def test_cosine_similarity_identity_and_orthogonal():
 
 def test_mean_or_none():
     assert mean_or_none([]) is None
+
+
+def test_regression_gate_passes_without_batches():
+    gate = regression_gate({"qa": {"status": "insufficient_batches"}}, threshold=0.05)
+    assert gate["failed"] is False
+    assert gate["skipped_tasks"] == ["qa"]
+    assert gate["checked_tasks"] == 0
+
+
+def test_regression_gate_flags_delta_beyond_threshold():
+    report = {
+        "qa": {"delta": -0.01, "regressed": False},
+        "summary": {"delta": -0.08, "regressed": True},
+    }
+    gate = regression_gate(report, threshold=0.05)
+    assert gate["failed"] is True
+    assert gate["regressed_tasks"] == ["summary"]
+    assert gate["checked_tasks"] == 2
+
+
+def test_regression_gate_uses_custom_threshold():
+    report = {"summary": {"delta": -0.08, "regressed": False}}
+    assert regression_gate(report, threshold=0.1)["failed"] is False
+    assert regression_gate(report, threshold=0.05)["failed"] is True
     assert mean_or_none([0.5, 1.0]) == 0.75

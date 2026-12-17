@@ -10,7 +10,8 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.db.models import CrawlRun, Source
+from app.core.security import require_admin, require_editor
+from app.db.models import CrawlRun, Source, User
 from app.db.session import get_db
 
 router = APIRouter(prefix="/sources", tags=["sources"])
@@ -52,7 +53,12 @@ def list_sources(enabled: bool | None = None, db: Session = Depends(get_db)) -> 
 
 
 @router.patch("/{source_id}")
-def update_source(source_id: int, body: SourceUpdate, db: Session = Depends(get_db)) -> dict[str, Any]:
+def update_source(
+    source_id: int,
+    body: SourceUpdate,
+    user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
     source = db.get(Source, source_id)
     if source is None:
         raise HTTPException(status_code=404, detail="source not found")
@@ -90,7 +96,11 @@ def list_crawl_runs(source_id: int, limit: int = 20, db: Session = Depends(get_d
 
 
 @router.post("/{source_id}/crawl", status_code=202)
-def trigger_crawl(source_id: int, db: Session = Depends(get_db)) -> dict[str, Any]:
+def trigger_crawl(
+    source_id: int,
+    user: User = Depends(require_editor),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
     source = db.get(Source, source_id)
     if source is None:
         raise HTTPException(status_code=404, detail="source not found")

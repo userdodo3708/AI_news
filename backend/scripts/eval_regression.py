@@ -53,6 +53,8 @@ def _args() -> argparse.Namespace:
     parser.add_argument("--top-k", type=int, default=5, help="检索 Recall@K")
     parser.add_argument("--judge", action="store_true", help="启用真实 LLM 判定（summary 忠实度 / classification 重跑 / importance_rank）")
     parser.add_argument("--compare", action="store_true", help="只输出各任务最近两个批次的对比报告")
+    parser.add_argument("--fail-on-regression", action="store_true", help="对比出现回退时以退出码 2 结束（CI 门禁）")
+    parser.add_argument("--max-regression", type=float, default=0.05, help="允许的最大回退幅度（默认 0.05）")
     parser.add_argument("--database-url", default="", help="覆盖 DATABASE_URL")
     parser.add_argument("--json", action="store_true", help="JSON 输出")
     return parser.parse_args()
@@ -636,7 +638,7 @@ def run_importance_rank(db, settings, limit: int, judge: bool, client=None) -> d
     }
 
 
-def compare_batches(db) -> dict[str, Any]:  # noqa: ANN001
+def compare_batches(db, *, threshold: float = 0.05) -> dict[str, Any]:  # noqa: ANN001
     """按 (model_version, prompt_version) 分批，对比各任务最近两个批次的平均分。"""
     from sqlalchemy import func, select
 
@@ -678,7 +680,7 @@ def compare_batches(db) -> dict[str, Any]:  # noqa: ANN001
             "previous": previous,
             "latest": latest,
             "delta": delta,
-            "regressed": delta < -0.05,
+            "regressed": delta < -abs(threshold),
         }
     return report
 
@@ -748,9 +750,12 @@ def main() -> int:
     try:
         with SessionLocal() as db:
             if args.compare:
-                report = compare_batches(db)
+                from app.services.evaluation import regression_gate
+
+                report = compare_batches(db, threshold=args.max_regression)
+                gate = regression_gate(report, threshold=args.max_regression)
                 if args.json:
-                    print(json.dumps({"compare": report}, ensure_ascii=False, indent=2))
+                    print(json.dumps({"compare": report, "gate": gate}, ensure_ascii=False, indent=2))
                 else:
                     for task_type, item in report.items():
                         if item.get("status") == "insufficient_batches":
@@ -763,6 +768,15 @@ def main() -> int:
                             f"[{task_type}] {item['previous']['mean_score']} → {item['latest']['mean_score']}"
                             f"（delta={item['delta']}，{flag}，批次 {previous_model} → {latest_model}）"
                         )
+                    if gate["regressed_tasks"]:
+                        print(f"门禁失败：回退任务={','.join(gate['regressed_tasks'])}（阈值 {gate['threshold']}）")
+                    else:
+                        print(
+                            f"门禁通过：已对比 {gate['checked_tasks']} 个任务，"
+                            f"跳过 {len(gate['skipped_tasks'])} 个（批次不足）"
+                        )
+                if args.fail_on_regression and gate["failed"]:
+                    return 2
                 return 0
             if args.seed:
                 created = seed(db, args.limit)

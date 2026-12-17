@@ -1,0 +1,33 @@
+# AI Radar 生产环境覆盖（TD-D12 / NFR-SEC-02）
+#
+# 用法（在项目根目录，先准备 .env.production，权限 600，且不要提交）：
+#   docker compose --env-file .env.production \
+#     -f deploy/docker-compose.yml -f deploy/docker-compose.prod.yml up -d
+#
+# 与基础 compose 的差异：
+# - PostgreSQL 启用 scram-sha-256 密码认证（禁用 trust）；
+# - api / worker / beat 的 DATABASE_URL 带密码；
+# - 数据库端口沿用基础 compose 的 127.0.0.1 绑定（不对公网暴露）。
+name: ai-radar
+
+services:
+  postgres:
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?生产环境必须设置 POSTGRES_PASSWORD（≥ 24 位随机字符串）}
+      POSTGRES_HOST_AUTH_METHOD: scram-sha-256
+
+  api:
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-airadar}:${POSTGRES_PASSWORD:?生产环境必须设置 POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-airadar}
+
+  worker-orchestration:
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-airadar}:${POSTGRES_PASSWORD:?生产环境必须设置 POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-airadar}
+
+  worker-collect:
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-airadar}:${POSTGRES_PASSWORD:?生产环境必须设置 POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-airadar}
+
+  beat:
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-airadar}:${POSTGRES_PASSWORD:?生产环境必须设置 POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-airadar}

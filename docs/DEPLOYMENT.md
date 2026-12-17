@@ -1,6 +1,6 @@
 # AI Radar 部署与运维手册
 
-> 适用版本：2026-12-16（一期 MVP + 二期知识/趋势 + 三期订阅/MCP）。
+> 适用版本：2026-12-17（一期 MVP + 二期知识/趋势 + 三期订阅/MCP + P1 上线前收口：认证、成本单价、生产密码认证与 secrets 校验）。
 > 目标读者：部署与值班同学。设计依据见 `DEVELOPMENT_PLAN.md`，进度见 `docs/PROGRESS.md`。
 
 ## 1. 环境要求
@@ -37,8 +37,11 @@ docs/DEPLOYMENT.md            # 本文件
 | Embedding | `EMBEDDING_PROVIDER=local_onnx`、`EMBEDDING_MODEL_PATH`、`EMBEDDING_MODEL_PATH_DOCKER`、`EMBEDDING_MODEL_DIR_HOST` | 宿主模型目录经 compose 只读挂载到 `/models/bge-m3`；更换模型后必须执行 `scripts/reindex_embeddings.py` |
 | 采集 | `GITHUB_TOKEN`、`USER_AGENT`、`HTTP_PROXY/HTTPS_PROXY` | 本机代理环境下 localhost/host.docker.internal 自动绕过 |
 | 订阅通知 | `WEBHOOK_URL`、`WEBHOOK_SIGNING_SECRET`、`SMTP_HOST/PORT/USER/PASSWORD/FROM` | 未配置时对应通道投递会标记 failed 并记录原因，不影响站内通知 |
-| 可观测性 | `LANGFUSE_HOST/PUBLIC_KEY/SECRET_KEY` | 未配置时自动 no-op；`cost_usd` 需另配单价表（TD-09） |
+| 可观测性 | `LANGFUSE_HOST/PUBLIC_KEY/SECRET_KEY` | 未配置时自动 no-op |
+| 成本单价 | `LLM_SMALL/MEDIUM/STRONG_INPUT_PRICE_PER_1K`、`..._OUTPUT_PRICE_PER_1K`、`PRICING_VERSION` | USD / 1K tokens；0 表示未配置（`cost_usd=0`），可查 `/api/v1/meta/pricing` |
 | 追踪 | `LANGFUSE_TRACING_ENABLED`、`AGENT_TOKEN_BUDGET` 等 | 单次任务 token 预算与最大步数在 `agent_runs` 记录 |
+| 认证 | `JWT_SECRET`、`JWT_ACCESS_TTL_MINUTES`（30）、`JWT_REFRESH_TTL_DAYS`（7）、`AUTH_EMAIL_DOMAIN`、`BOOTSTRAP_ADMIN_PASSWORD`、`BOOTSTRAP_USER_PASSWORD`、`PASSWORD_MIN_LENGTH` | 邮箱密码 + JWT（Bearer），不开放注册；角色 admin/editor/viewer；生产环境拒绝弱密码，账号用 `python scripts/seed_users.py --random` 初始化（随机密码仅打印一次） |
+| 生产 DB | `POSTGRES_PASSWORD`、`POSTGRES_HOST_AUTH_METHOD=scram-sha-256` | 用 `deploy/docker-compose.prod.yml` 覆盖；`DATABASE_URL` 必须包含同一密码 |
 
 ## 4. 首次部署
 
@@ -46,9 +49,17 @@ docs/DEPLOYMENT.md            # 本文件
 # 1) 启动基础设施（postgres/redis/minio + 桶初始化）
 docker compose --env-file .env -f deploy/docker-compose.yml up -d postgres redis minio minio-init
 
-# 2) 建表（新库）或迁移
+# 2) 建表（新库；schema.sql 不再写入默认弱密码账号）
 docker compose --env-file .env -f deploy/docker-compose.yml exec -T postgres psql -U airadar -d airadar < schema.sql
-# 或：cd backend && alembic upgrade head
+# 或：cd backend && alembic upgrade head   # 基线 0001 + 0002_seed_default_users（生产 APP_ENV=production 时跳过种子）
+
+# 2.1) 初始化账号（不开放自助注册）
+cd backend
+# 开发/验收：admin / user001（密码 123456）
+python scripts/seed_users.py --database-url "postgresql+psycopg://airadar@localhost:5432/airadar"
+# 生产：随机强密码（仅打印一次，请立即保存）或显式强密码
+python scripts/seed_users.py --random
+python scripts/seed_users.py --admin-password '<强密码>' --user-password '<强密码>'
 
 # 3) 构建并启动后端
 docker compose --env-file .env -f deploy/docker-compose.yml build api
@@ -64,6 +75,36 @@ python scripts/seed_sources.py --include-policy --update-existing --enable-from-
 python scripts/smoke_llm.py
 python scripts/reindex_embeddings.py --all                 # 首次/换模型
 curl http://localhost:8000/readyz
+```
+
+### 4.1 生产环境（PostgreSQL 密码认证 + secrets）
+
+```bash
+# 1) 生产变量：复制模板并收紧权限（.env.production 不入库）
+cp .env.production.example .env.production && chmod 600 .env.production
+#    必填：POSTGRES_PASSWORD（≥24 位）、DATABASE_URL（含同一密码）、JWT_SECRET（≥32 字符）、
+#          CORS_ORIGINS（具体域名）、LLM_*、S3_SECRET_KEY；启用 Webhook 时填 WEBHOOK_SIGNING_SECRET
+
+# 2) 部署前自检（error 时退出码 1；可加 --database-url 检查默认账号弱密码）
+cd backend
+APP_ENV=production python scripts/security_check.py
+
+# 3) 启动（生产覆盖启用 scram-sha-256，api/worker/beat 连接串带密码）
+docker compose --env-file .env.production \
+  -f deploy/docker-compose.yml -f deploy/docker-compose.prod.yml up -d
+
+# 4) 初始化管理员（生产随机密码，仅打印一次）
+python scripts/seed_users.py --random
+```
+
+`APP_ENV=production` 时 API 启动会校验 JWT/CORS/数据库密码/Webhook/S3/初始密码策略；存在 error 将拒绝启动。
+
+### 4.2 评估回归门禁
+
+```bash
+cd backend
+# 任一批次均值回退超过阈值（默认 0.05）→ 退出码 2；无历史批次自动跳过
+python scripts/eval_regression.py --compare --fail-on-regression --max-regression 0.05
 ```
 
 ## 5. 日常运维
@@ -84,6 +125,7 @@ curl http://localhost:8000/readyz
 
 ## 6. 监控与告警
 
+- **认证**：`POST /api/v1/auth/login`（`{"email":"admin","password":"123456"}`，支持邮箱或裸账户名）→ `access_token` + `refresh_token`；业务请求带 `Authorization: Bearer <access_token>`；过期用 `POST /api/v1/auth/refresh`；`GET /api/v1/me` 校验当前用户/角色。写接口、审核、发布、订阅/通知 API 未认证返回 401、角色不足返回 403；默认账号弱密码上线前必须修改。
 - **健康检查**：`/healthz`（进程）、`/readyz`（database/redis/llm/embedding）。
 - **任务**：`agent_runs.status`（succeeded/waiting_review/failed）、`agent_steps` 错误、`crawl_runs` 连续失败（达阈值自动停用信源）。
 - **质量**：`reviews`（引用/证据/去重/LLM 事实核查）、`eval_results`（回归批次，`scripts/eval_regression.py --compare`）。
@@ -120,7 +162,7 @@ docker exec -i ai-radar-postgres-1 psql -U airadar -d airadar < backup_2026-12-1
 2. 如含迁移：`alembic upgrade head`（先在备份库验证）。
 3. 如换 Embedding 模型/路径：更新 `.env` → 重启 → `scripts/reindex_embeddings.py --all`。
 4. `up -d` 重启 api/worker/beat → `/readyz` 与 `/api/v1/trends/overview` 冒烟。
-5. 运行回归：`pytest`、`scripts/eval_regression.py --compare`。
+5. 运行回归：`pytest`、`scripts/security_check.py`、`scripts/eval_regression.py --compare --fail-on-regression`。
 
 ## 10. MCP Server（外部 Agent 接入）
 
@@ -137,7 +179,10 @@ uv pip install --python .venv/Scripts/python.exe ".[mcp]"
 
 ## 11. 安全注意事项
 
-- 当前 **无认证/RBAC**（TD-08，上线前必须补）：API 不应直接暴露公网。
-- 本地 PostgreSQL 使用 trust，端口仅绑定 127.0.0.1；生产需 `scram-sha-256` + 密钥管理（TD-D12）。
+- 已接入**认证与 RBAC**（Bearer JWT + admin/editor/viewer，2026-12-17，TD-08 关闭）：写接口、审核、发布、订阅/通知 API 需登录且按角色/归属校验；**读接口当前保持公开**，对外部署时请通过反向代理/网关限制访问。
+- 默认账号弱密码已治理（TD-D26，2026-12-17）：`schema.sql`/Alembic 不再写死 `123456`；生产用 `scripts/seed_users.py --random` 或显式强密码初始化，生产环境拒绝弱密码/纯数字/短密码。开发库仍可能保留 admin/user001 的 123456，`security_check.py` 会告警。
+- 不开放自助注册：账号由管理员运行 `scripts/create_user.py` 创建；JWT access 默认 30 分钟、refresh 默认 7 天并轮换。
+- 生产 PostgreSQL 使用 `scram-sha-256` + 强密码（`deploy/docker-compose.prod.yml`），连接串必须带密码；开发环境才使用 trust（仅 127.0.0.1）。
 - `WEBHOOK_SIGNING_SECRET` 用于 `X-AI-Radar-Signature` HMAC 校验，生产必须设置。
+- 上线前执行 `APP_ENV=production python scripts/security_check.py --database-url ...`；API 启动时也会做同样校验并拒绝不安全配置。
 - 只存摘要与元数据，原文快照仅内部使用；对外的文章链接指向原始出处。

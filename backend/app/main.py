@@ -12,6 +12,7 @@ from sqlalchemy import text
 from app import __version__
 from app.api.v1.router import router as v1_router
 from app.core.config import get_settings
+from app.core.security_checks import evaluate_settings, format_issues, has_errors
 from app.db.session import engine
 
 logger = logging.getLogger(__name__)
@@ -42,6 +43,11 @@ def _check_redis() -> tuple[bool, str | None]:
 
 def create_app() -> FastAPI:
     settings = get_settings()
+    security_issues = evaluate_settings(settings)
+    if security_issues:
+        logger.warning("安全配置检查：%s", format_issues(security_issues))
+    if settings.app_env == "production" and has_errors(security_issues):
+        raise RuntimeError("生产环境安全配置不完整，拒绝启动：\n" + format_issues(security_issues))
     app = FastAPI(title=settings.app_name, version=__version__)
     app.add_middleware(
         CORSMiddleware,
@@ -66,6 +72,11 @@ def create_app() -> FastAPI:
             "redis": {"ok": redis_ok, "error": redis_err},
             "llm_configured": llm_configured,
             "embedding": {"model": settings.embedding_model, "dim": settings.embedding_dim},
+            "security": {
+                "errors": sum(1 for issue in security_issues if issue.severity == "error"),
+                "warnings": sum(1 for issue in security_issues if issue.severity == "warning"),
+                "codes": [issue.code for issue in security_issues],
+            },
         }
         ready = db_ok  # Redis/LLM 未配置不阻塞 API 就绪，仅反映在 checks 中
         return JSONResponse(

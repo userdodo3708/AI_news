@@ -751,6 +751,7 @@ class TrendAgent:
             tokens_in=resp.tokens_in,
             tokens_out=resp.tokens_out,
             latency_ms=int((time.perf_counter() - started) * 1000),
+            cost_usd=resp.cost_usd,
         )
         ctx.step_no += 1
         if trace_id and tracer.enabled:

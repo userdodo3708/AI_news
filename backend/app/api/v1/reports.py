@@ -10,7 +10,8 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.db.models import Article, Report, ReportCitation, Review
+from app.core.security import require_editor
+from app.db.models import Article, Report, ReportCitation, Review, User
 from app.db.session import get_db
 from app.services.runs import create_run, submit_run
 
@@ -96,17 +97,25 @@ def get_report(report_id: int, db: Session = Depends(get_db)) -> dict[str, Any]:
 
 
 @router.post("", status_code=202)
-def create_report(body: ReportCreate, db: Session = Depends(get_db)) -> dict[str, Any]:
+def create_report(
+    body: ReportCreate,
+    user: User = Depends(require_editor),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
     goal = f"生成{'周报' if body.report_type == 'weekly' else '每日简报'}"
     if body.focus:
         goal = f"{goal}：{body.focus}"
-    run = create_run(db, goal=goal, trigger_type="user")
+    run = create_run(db, goal=goal, trigger_type="user", user_id=int(user.id))
     queued = submit_run(run.id)
     return {"run_id": run.id, "status": run.status, "enqueued": queued, "goal": goal}
 
 
 @router.post("/{report_id}/publish")
-def publish_report(report_id: int, db: Session = Depends(get_db)) -> dict[str, Any]:
+def publish_report(
+    report_id: int,
+    user: User = Depends(require_editor),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
     report = db.get(Report, report_id)
     if report is None:
         raise HTTPException(status_code=404, detail="report not found")

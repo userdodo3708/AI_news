@@ -304,6 +304,7 @@ class AnalystAgent:
                     input={"prompt_version": PROMPT_VERSION, "tier": tier},
                     output={"raw": resp.text[:800]}, tokens_in=resp.tokens_in, tokens_out=resp.tokens_out,
                     latency_ms=latency, status="error", error=str(exc)[:500],
+                    cost_usd=resp.cost_usd,
                 )
                 ctx.step_no += 1
                 trace_generation(
@@ -324,6 +325,7 @@ class AnalystAgent:
                 input={"prompt_version": PROMPT_VERSION, "tier": tier, "chars": len(user)},
                 output={"model": resp.model, "ok": True},
                 tokens_in=resp.tokens_in, tokens_out=resp.tokens_out, latency_ms=latency, status="ok",
+                cost_usd=resp.cost_usd,
             )
             ctx.step_no += 1
             output_data = trace_output_fn(parsed) if trace_output_fn else (parsed.model_dump() if hasattr(parsed, "model_dump") else parsed)

@@ -12,8 +12,9 @@ services:
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-airadar}
       POSTGRES_DB: ${POSTGRES_DB:-airadar}
-      # 本地/单机开发按约定不设置密码：使用 trust 认证（仅限 127.0.0.1 端口暴露，生产环境必须改为密码认证）
-      POSTGRES_HOST_AUTH_METHOD: trust
+      # 本地/单机开发默认 trust（仅绑定 127.0.0.1）；生产用 deploy/docker-compose.prod.yml 覆盖为 scram-sha-256 + 密码
+      POSTGRES_HOST_AUTH_METHOD: ${POSTGRES_HOST_AUTH_METHOD:-trust}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
     ports:
       - "127.0.0.1:5432:5432"
     volumes:

@@ -3,7 +3,7 @@
 > 自动抓取 AI 领域最新资讯（论文、模型发布、开源项目、融资、政策、技术博客），经去重、分类、摘要、实体抽取后沉淀为可检索知识库，并持续产出趋势分析、日报与周报。
 > 最终目标：对 Agent 说「帮我抓取过去 7 天 AI Agent 方向的重要资讯，整理入库，分析本周趋势，并生成周报」，Agent 自动完成全流程。
 
-**当前状态（2026-12-17）**：阶段 0~3 功能范围已落地（三期「订阅推送 / 图谱 / 政策信源 / MCP / 部署手册」已完成主体）；测试 197 passed（183 单元 + 14 DB）、ruff 与前端构建通过；启用信源 18 个（15 一期 + 3 政策）；CI 已扩展为 4 个 job（待远端首次实跑，DEV-08）。详细进度见 [docs/PROGRESS.md](docs/PROGRESS.md)，需求完成度 95 行（✅ 71 / 🟡 23 / ⬜ 1）见 [需求追踪矩阵](docs/REQUIREMENT_TRACEABILITY_MATRIX.md)。
+**当前状态（2026-12-17）**：阶段 0~3 功能范围已落地；P1 上线前收口完成认证/RBAC、成本单价表与 `cost_usd`、默认账号弱密码治理、评估回归 CI 门禁、生产 PostgreSQL 密码认证与 secrets 校验。测试 269 passed（255 单元 + 14 DB）、ruff 与前端构建通过；启用信源 18 个（15 一期 + 3 政策）；CI 5 个 job 已配置（含 eval `--compare` 门禁与可选真实模型冒烟，待推送后首跑）。需求完成度 95 行（✅ 74 / 🟡 20 / ⬜ 1）见 [需求追踪矩阵](docs/REQUIREMENT_TRACEABILITY_MATRIX.md)，详细进度见 [docs/PROGRESS.md](docs/PROGRESS.md)。
 
 ## 目录
 
@@ -150,8 +150,8 @@ PostgreSQL + pgvector + S3 兼容对象存储（Articles/Entities/Events/Topics/
 │   ├── alembic.ini / alembic/ # 迁移基线 versions/0001_baseline.py（执行 schema.sql）
 │   ├── app/
 │   │   ├── main.py            # FastAPI 入口（/healthz、/readyz、/api/v1/*）
-│   │   ├── core/              # config / llm / embeddings / http（本地地址绕代理）/ storage / observability
-│   │   ├── api/v1/            # runs/articles/sources/reports/reviews/search/subscriptions/notifications/entities/topics/trends/knowledge
+│   │   ├── core/              # config / llm / embeddings / http / storage / observability / security / security_checks
+│   │   ├── api/v1/            # runs/articles/sources/reports/reviews/search/auth/subscriptions/notifications/entities/topics/trends/knowledge/meta
 │   │   ├── db/                # base.py（Vector(1024) 类型）、models.py（27 表）、session.py
 │   │   ├── runtime/           # Agent Loop、工具白名单、预算与步数、上下文压缩、步骤审计
 │   │   ├── agents/            # orchestrator/collector/analyst/knowledge/trend/report/reviewer + registry
@@ -160,10 +160,10 @@ PostgreSQL + pgvector + S3 兼容对象存储（Articles/Entities/Events/Topics/
 │   │   ├── mcp/               # server.py（5 个只读工具）
 │   │   ├── pipeline/          # url、dedup（SimHash）、chunking、tokenizer（jieba）、evidence（逐字校验）
 │   │   ├── prompts/           # analyst / knowledge / trend / report（含 report.interpret.v1）
-│   │   ├── services/          # search（RRF/问答）、scoring、heat、trends、subscriptions、interpretation、recommendations、evaluation、perf、runs、alerts
+│   │   ├── services/          # search（RRF/问答）、scoring、heat、trends、subscriptions、interpretation、recommendations、evaluation、perf、pricing、users、runs、alerts
 │   │   └── workers/           # celery_app（队列/Beat）+ tasks/{orchestration,collect,analyze,knowledge,trend,report,subscriptions}
-│   ├── scripts/               # init_db、seed_sources、source_healthcheck、smoke_llm、smoke_analyst、eval_regression、perf_report、reindex_embeddings、run_mcp_server
-│   └── tests/                 # unit/（183 用例）、integration/（14 个 DB 集成用例）
+│   ├── scripts/               # init_db、seed_sources、seed_users、create_user、security_check、source_healthcheck、smoke_llm、smoke_analyst、eval_regression、perf_report、reindex_embeddings、run_mcp_server
+│   └── tests/                 # unit/（28 文件 255 用例）、integration/（14 个 DB 集成用例）
 ├── frontend/                  # Next.js 15 + React 19 + Ant Design 5 + ECharts + TanStack Query
 │   └── src/
 │       ├── app/               # 首页、资讯流/详情、检索问答、报告、信源、运行、审核、趋势、知识库、图谱、实体详情、订阅、通知
@@ -171,9 +171,12 @@ PostgreSQL + pgvector + S3 兼容对象存储（Articles/Entities/Events/Topics/
 │       └── lib/               # api.ts（客户端与类型）、nav.ts（页面与分期清单）
 └── deploy/
     ├── docker-compose.yml     # postgres(pgvector)/redis/minio/minio-init/api/worker/beat/frontend(profile)
+    ├── docker-compose.prod.yml # 生产覆盖：PostgreSQL scram-sha-256 + 必填密码 + 带密码连接串
     ├── Dockerfile.backend     # api / worker / beat 共用镜像
     └── Dockerfile.frontend    # 前端镜像（node:20-alpine 多阶段构建）
 ```
+
+根目录另含 `.env.example` 与 `.env.production.example`（生产模板，实际 `.env.production` 不入库）。
 
 尚未创建：`backend/tests/fixtures/sources/`（每信源验收样本，见 TD-17）。
 
@@ -220,13 +223,24 @@ cp .env.example .env
 ```bash
 docker compose --env-file .env -f deploy/docker-compose.yml up -d postgres
 
-# 二选一：A. 直接执行 schema.sql（当前主库即此方式）
+# 二选一：A. 直接执行 schema.sql（当前主库即此方式；第 12 节含默认账号 admin / user001）
 cd backend
 .venv/Scripts/python.exe scripts/init_db.py --database-url "postgresql://airadar@localhost:5432/airadar"
 cd ..
-# B. Alembic 基线（等价 schema.sql，并写 alembic_version）
+# B. Alembic（0001_baseline 执行 schema.sql，0002_seed_default_users 幂等写入默认账号）
 # cd backend && DATABASE_URL="postgresql+psycopg://airadar@localhost:5432/airadar" .venv/Scripts/python.exe -m alembic -c alembic.ini upgrade head
 ```
+
+已有数据库或需要重置账号时（幂等，已存在默认跳过；`--update-existing` 会重置密码/角色）：
+
+```bash
+cd backend
+DATABASE_URL="postgresql+psycopg://airadar@localhost:5432/airadar" .venv/Scripts/python.exe scripts/seed_users.py
+# 上线前务必修改默认密码（Argon2id 哈希写入，脚本不落明文）：
+DATABASE_URL="postgresql+psycopg://airadar@localhost:5432/airadar" .venv/Scripts/python.exe scripts/create_user.py   --email admin --password '<强密码>' --role admin --update-existing
+```
+
+默认账号（仅开发/验收用，⚠ 上线前必须修改密码）：`admin` / `123456`（管理员，`admin@ai-radar.local`）、`user001` / `123456`（普通用户 viewer，`user001@ai-radar.local`）。登录时账户名可省略 `@ai-radar.local`。
 
 ### 7.3 启动后端服务
 
@@ -280,6 +294,30 @@ docker compose --env-file .env -f deploy/docker-compose.yml build api
 docker compose --env-file .env -f deploy/docker-compose.yml up -d api worker-orchestration worker-collect beat
 ```
 
+### 7.8 生产部署（密码认证 + secrets）
+
+```bash
+# 1) 准备生产环境变量（权限 600，不入库）
+cp .env.production.example .env.production && chmod 600 .env.production
+#    至少填写：POSTGRES_PASSWORD（≥24 位随机）、DATABASE_URL（含同一密码）、JWT_SECRET（≥32 字符）、
+#    CORS_ORIGINS（具体域名）、LLM_*、S3_SECRET_KEY、WEBHOOK_SIGNING_SECRET（如启用 Webhook）
+
+# 2) 部署前自检（发现 error 会返回退出码 1）
+cd backend
+APP_ENV=production python scripts/security_check.py \
+  --database-url "postgresql+psycopg://airadar:<密码>@localhost:5432/airadar"
+
+# 3) 启动（生产覆盖文件启用 PostgreSQL scram-sha-256，连接串带密码）
+docker compose --env-file .env.production \
+  -f deploy/docker-compose.yml -f deploy/docker-compose.prod.yml up -d
+
+# 4) 初始化账号：生产不写默认弱密码，随机密码只打印一次
+python scripts/seed_users.py --random
+#    或显式提供强密码：python scripts/seed_users.py --admin-password '<强密码>' --user-password '<强密码>'
+```
+
+> `APP_ENV=production` 时 API 启动会校验 JWT/CORS/数据库密码/Webhook/S3/初始密码，存在 error 直接拒绝启动。不要在生产执行 `schema.sql` 的旧默认账号初始化（已移除固定弱密码种子）。
+
 ---
 
 ## 8. 配置说明
@@ -289,18 +327,19 @@ docker compose --env-file .env -f deploy/docker-compose.yml up -d api worker-orc
 | 配置组 | 关键变量 | 说明 |
 |---|---|---|
 | 模型路由 | `LLM_SMALL_*` / `LLM_MEDIUM_*` / `LLM_STRONG_*` | 供应商（openai/deepseek/anthropic/ollama）、模型名、Key、Base URL；三档可只配部分 |
+| 成本单价 | `LLM_SMALL/MEDIUM/STRONG_INPUT_PRICE_PER_1K`、`..._OUTPUT_PRICE_PER_1K`、`PRICING_VERSION` | 每 1K token 的 USD 单价；0 表示未配置（`cost_usd` 记 0），`/api/v1/meta/pricing` 可查当前表 |
 | Embedding | `EMBEDDING_PROVIDER` / `EMBEDDING_MODEL` / `EMBEDDING_DIM=1024` / `EMBEDDING_MODEL_PATH` | 默认 `local_onnx` 加载 `D:/models/bge-m3`；也支持 `tei`、`openai_compatible`、`ollama` |
 | 分析流水线 | `ANALYST_*` / `CHUNK_*` / `L4_DUPLICATE_THRESHOLD` | 批量上限 20、粗筛 1500 字/质量下限 30、分析正文上限 12000、分块 800/重叠 100、L4 阈值 0.95 |
 | 版本化参数 | `SCORING_VERSION` / `HEAT_FORMULA_VERSION` / `DETECTOR_VERSION` | 评分权重与阈值、热度系数、信号检测规则版本，随结果落库 |
-| 数据库/队列 | `POSTGRES_*` / `DATABASE_URL` / `REDIS_URL` | 本地 PG 无密码 trust；容器内主机名 `postgres`、`redis` |
+| 数据库/队列 | `POSTGRES_*` / `DATABASE_URL` / `REDIS_URL` | 本地开发默认 trust；生产用 `docker-compose.prod.yml` 启用 `scram-sha-256` 并要求 `POSTGRES_PASSWORD`，连接串带密码 |
 | 对象存储 | `S3_*` | 原文快照仅内部使用，默认不存全文，保留 180 天 |
-| 订阅与通知 | `SUBSCRIPTION_SCAN_DAYS` / `NOTIFICATION_MAX_ATTEMPTS` / `NOTIFICATION_RETRY_BACKOFF_SECONDS` / `DEFAULT_USER_EMAIL` | 匹配回溯天数（2）、重试上限（3）、退避（5s）、无认证阶段订阅归属用户 |
+| 订阅与通知 | `SUBSCRIPTION_SCAN_DAYS` / `NOTIFICATION_MAX_ATTEMPTS` / `NOTIFICATION_RETRY_BACKOFF_SECONDS` / `DEFAULT_USER_EMAIL` | 匹配回溯天数（2）、重试上限（3）、退避（5s）、后台任务/测试默认用户（登录用户的订阅归属当前用户，非 admin 仅见本人） |
 | Webhook | `WEBHOOK_URL` / `WEBHOOK_SIGNING_SECRET` | 通知 Webhook 与 HMAC 密钥（`X-AI-Radar-Signature: sha256=<hmac>`）；未配置仅站内 |
 | 邮件 | `SMTP_HOST/PORT/USER/PASSWORD/FROM/USE_TLS` | 未配置时邮件通道记 failed，不阻断站内 |
 | 告警 | `ALERT_WEBHOOK_URL` | 信源停用、任务失败、预算超限 |
 | 观测 | `LANGFUSE_HOST` / `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` | Trace/Token/成本；`app/core/observability.py` |
 | 抓取凭据 | `USER_AGENT` / `GITHUB_TOKEN` | GitHub Releases 走 REST API（匿名 60 次/小时，认证 5000 次/小时） |
-| 认证（预留） | `JWT_*` | Q6：内置邮箱密码 + JWT，不开放注册；接口尚未接入（TD-08） |
+| 认证 | `JWT_SECRET` / `JWT_ACCESS_TTL_MINUTES`（30）/ `JWT_REFRESH_TTL_DAYS`（7）/ `AUTH_EMAIL_DOMAIN` / `BOOTSTRAP_ADMIN_PASSWORD` / `BOOTSTRAP_USER_PASSWORD` / `PASSWORD_MIN_LENGTH` | 邮箱密码 + JWT（Argon2id、Bearer access/refresh、RBAC admin/editor/viewer），不开放注册；生产拒绝弱密码，账号用 `scripts/seed_users.py --random` 初始化（§7.8） |
 | 前端 | `NEXT_PUBLIC_API_BASE_URL` | 默认 `http://localhost:8000`，构建期注入 |
 
 **当前本机配置（2026-12-16 实测）**：
@@ -329,6 +368,22 @@ docker compose --env-file .env -f deploy/docker-compose.yml up -d api worker-orc
 ## 9. 使用示例
 
 API 文档：<http://localhost:8000/docs>。以下示例默认后端在 `localhost:8000`。
+
+### 9.0 登录与权限（Bearer JWT）
+
+不开放自助注册，账号由管理员通过 `scripts/create_user.py` / `scripts/seed_users.py` 创建。初始化账号：`admin` / `123456`（管理员）、`user001` / `123456`（普通用户 viewer），⚠ 上线前必改密码。
+
+```bash
+# 登录（email 可填完整邮箱或账户名 admin / user001）
+curl -s -X POST http://localhost:8000/api/v1/auth/login -H "Content-Type: application/json"   -d '{"email":"admin","password":"123456"}'
+# → {"access_token":"...","refresh_token":"...","token_type":"bearer","expires_in":1800,"refresh_expires_in":604800,"user":{...}}
+
+TOKEN=<access_token>
+curl -s http://localhost:8000/api/v1/me -H "Authorization: Bearer $TOKEN"        # 当前用户与角色
+curl -s -X POST http://localhost:8000/api/v1/auth/refresh -H "Content-Type: application/json"   -d '{"refresh_token":"<refresh_token>"}'                                       # 轮换 access/refresh
+```
+
+权限矩阵（DEVELOPMENT_PLAN §9）：`viewer` 可查看/检索问答并管理本人订阅与通知；`editor` 额外可创建任务、生成报告与单条解读、触发采集、提交人工审核与发布、触发订阅匹配；`admin` 额外可管理信源。未认证 401，角色不足 403。**以下写接口、审核、发布、订阅/通知与问答示例需带 `-H "Authorization: Bearer $TOKEN"`**（示例中省略）；公开读接口无需登录。
 
 ### 9.1 创建任务（采集 / 分析 / 报告 / 复合）
 
@@ -467,6 +522,19 @@ uv pip install --python .venv/Scripts/python.exe ".[mcp]"
 
 工具均为只读：`search_articles`、`get_article`、`search_knowledge`、`get_trend_overview`、`list_sources`。
 
+### 9.7 元信息与安全自检
+
+```bash
+# 评分/热度/单价版本与系数（核对成本口径）
+curl -s http://localhost:8000/api/v1/meta/scoring
+curl -s http://localhost:8000/api/v1/meta/heat
+curl -s http://localhost:8000/api/v1/meta/pricing
+
+# 上线前安全自检（可加 --database-url 检查默认账号是否仍为弱密码；有 error 返回 1）
+cd backend
+python scripts/security_check.py --database-url "postgresql+psycopg://airadar@localhost:5432/airadar"
+```
+
 ---
 
 ## 10. 核心流程
@@ -516,6 +584,9 @@ uv pip install --python .venv/Scripts/python.exe ".[mcp]"
    .venv/Scripts/python.exe -m ruff check app scripts tests
    RUN_DB_TESTS=1 DATABASE_URL="postgresql+psycopg://airadar@localhost:5432/airadar" \
      .venv/Scripts/python.exe -m pytest -q tests/integration
+   # 上线前：安全配置检查（生产强制）+ 评估批次门禁（回退退出码 2）
+   .venv/Scripts/python.exe scripts/security_check.py
+   .venv/Scripts/python.exe scripts/eval_regression.py --compare --fail-on-regression
    ```
 
 5. **评估与性能回归**：更换模型或提示词必须跑 `scripts/eval_regression.py`（六类任务，`--judge` 真实 LLM 判定、`--compare` 批次对比），结果写 `eval_cases`/`eval_results`；端到端延迟用 `scripts/perf_report.py`（P50/P95/P99、按日聚合、样本不足会标记 `insufficient_samples`）。
@@ -531,20 +602,20 @@ uv pip install --python .venv/Scripts/python.exe ".[mcp]"
 
 | 状态 | 内容 |
 |---|---|
-| ✅ 已完成 | 阶段 0 工程地基；一期采集/分析/检索问答/日报/Reviewer/业务 API/前端；二期知识沉淀/趋势/周报深化/评估扩展/单条解读与重点推荐；三期订阅通知/图谱/政策信源/MCP/部署手册；性能统计脚本（NFR-PERF-01） |
-| 🟡 进行中 | 三期余项：订阅命中触发定向知识复核（TD-D24）、政策源解析质量与编码校准（TD-D25）、更多信源按批接入（TD-14 余项）；性能统计缺持续调度样本与压测（NFR-PERF-01 余项） |
-| ⬜ 待开发（上线前 P1） | 认证与 RBAC（TD-08）；CI 4 个 job 已配置、待远端首次实跑与真实模型按需回归（DEV-08/TD-18）；评估人工金标与规模扩充（TD-10）；每信源验收样本与 Playwright（TD-17）；生产数据库认证与快照清理（TD-D12/D11） |
+| ✅ 已完成 | 阶段 0 工程地基；一期采集/分析/检索问答/日报/Reviewer/业务 API/前端/认证与 RBAC；二期知识沉淀/趋势/周报深化/评估扩展/单条解读与重点推荐；三期订阅通知/图谱/政策信源/MCP/部署手册；模型单价表与 `cost_usd`、默认账号弱密码治理、评估回归 CI 门禁、生产 PostgreSQL 密码认证与 secrets 校验、「我的通知/订阅」按用户隔离 |
+| 🟡 进行中 | 托管 CI 首跑观察（TD-18，工作流与门禁已就绪）；三期余项：订阅命中触发定向知识复核（TD-D24）、政策源解析质量与编码校准（TD-D25）、更多信源按批接入（TD-14 余项）；性能统计缺持续调度样本与压测（NFR-PERF-01 余项） |
+| ⬜ 待开发（上线前 P1） | 评估人工金标与规模扩充（TD-10 余项）；每信源验收样本与 Playwright（TD-17）；快照清理任务（TD-D11）；真实生产环境按 §7.8 演练部署 |
 | ⬜ 待开发（二期余项/P2） | BERTopic 候选话题与事件阈值校准（TD-D21）；外部信号扩展到 HF/Reddit（TD-D22）；知识冲突召回增强（TD-D23）；专题报告与 LLM 编辑视角（TD-04） |
 
 ### 12.2 已知限制
 
-- **订阅**：命中不触发定向 `knowledge.reconcile`；通知表无 payload 字段（读取时拼装）；无用户级鉴权/静音时段，Webhook 地址与密钥为全局配置。
+- **订阅**：命中不触发定向 `knowledge.reconcile`；通知表无 payload 字段（读取时拼装）；订阅/通知已按登录用户隔离（admin 可管理全部），仍无用户级静音时段，Webhook 地址与密钥为全局配置。
 - **信源**：HTML 采集为通用启发式（GitHub Trending 会混入非仓库链接、机器之心为 JS 壳页）；HTML 源作者/发布时间常缺失；政策源标题粒度、编码与分页未逐源校准。2026-12-17 复核政策源 3/3 ok，但本机网络/代理偶发 TLS 连接失败，重跑可恢复。
 - **去重与事件**：L4 仅比较首 chunk 最近邻（阈值 0.95）；事件归并阈值 0.85/标题 0.3 为初始值，未用真实转载样本校准。
 - **知识冲突**：仅在「同实体 + 同主题 + 同标题」命中时判定，表述差异大的冲突可能漏判。
-- **成本与观测**：`cost_usd` 未配置模型单价表（恒为 0）；单篇 token 预算非硬中断；性能统计已可计算 P50/P95/P99，但当前样本（9 篇）不足 100 条门槛，仅作参考。
+- **成本与观测**：`cost_usd` 已按 `LLM_*_PRICE_PER_1K` 单价表计算（未配置单价时为 0）；单篇 token 预算非硬中断；性能统计已可计算 P50/P95/P99，但当前样本（9 篇）不足 100 条门槛，仅作参考。
 - **问答流式**：`/qa?stream=true` 为整段 delta，非 token 级流式。
-- **运维**：前端 Docker 镜像未实测构建；CI 未在托管平台运行；本地 PostgreSQL 为 trust 认证。
+- **运维/安全**：前端 Docker 镜像未实测构建；CI 尚未在托管平台完成首跑；本地 PostgreSQL 仍为 trust（生产用 `docker-compose.prod.yml` 切 scram-sha-256）；开发库默认账号 `admin` / `user001` 密码为 `123456`（生产不会生成弱密码，可用 `scripts/seed_users.py --random` 初始化）；读接口当前公开，写接口/审核/发布/订阅通知接口需 Bearer JWT。
 - **Embedding**：更换模型/路径后必须执行 `scripts/reindex_embeddings.py`，否则新旧向量空间不一致会导致召回下降。
 
 完整清单与优先级见 [docs/TECHNICAL-DEBT.md](docs/TECHNICAL-DEBT.md)。

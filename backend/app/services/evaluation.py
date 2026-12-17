@@ -172,3 +172,30 @@ def ndcg_at_k(ranked_ids: Sequence[int], relevance: Mapping[int, float], k: int 
     ideal = sorted((float(v) for v in relevance.values()), reverse=True)[:k]
     idcg = sum(gain / math.log2(index + 1) for index, gain in enumerate(ideal, start=1))
     return round(dcg / idcg, 4) if idcg else 0.0
+
+
+def regression_gate(report: Mapping[str, Any], *, threshold: float = 0.05) -> dict[str, Any]:
+    """把 `eval_regression.py --compare` 的批次对比结果转成 CI 门禁结论（TD-10）。
+
+    - 没有可对比批次（insufficient_batches）视为跳过，不阻塞；
+    - 任一任务 delta < -threshold（或已标记 regressed）即失败。
+    返回 {"failed", "threshold", "regressed_tasks", "skipped_tasks", "checked_tasks"}。
+    """
+    regressed: list[str] = []
+    skipped: list[str] = []
+    checked = 0
+    for task_type, item in (report or {}).items():
+        if not isinstance(item, Mapping) or item.get("status") == "insufficient_batches":
+            skipped.append(str(task_type))
+            continue
+        checked += 1
+        delta = float(item.get("delta") or 0.0)
+        if bool(item.get("regressed")) or delta < -abs(float(threshold)):
+            regressed.append(str(task_type))
+    return {
+        "failed": bool(regressed),
+        "threshold": abs(float(threshold)),
+        "regressed_tasks": regressed,
+        "skipped_tasks": skipped,
+        "checked_tasks": checked,
+    }

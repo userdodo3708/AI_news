@@ -9,11 +9,11 @@
 | 阶段 | 状态 | 摘要 |
 |---|---|---|
 | 阶段 0：前置确认与工程地基 | ✅ 已完成（CI 实跑、前端容器构建 2 项受环境限制） | Q1~Q20 评审完成；27 张业务表 + Alembic 基线；15 个信源启用；Docker 后端服务运行；Next.js 脚手架构建通过；LLM/Embedding 冒烟 4/4 |
-| 阶段 1：一期 MVP | 🟡 基本完成（认证待补；Langfuse 已接入，Knowledge/Trend 埋点待二期） | Runtime、Orchestrator、LangGraph、Collector、Analyst、**混合检索与引用问答、日报/周报、Reviewer、业务 API、前端核心页面、评估集 v1** 已完成；Knowledge/Trend 属二期；Langfuse 埋点与认证未接入 |
+| 阶段 1：一期 MVP | ✅ 核心完成（上线前工程化余项见技术债） | Runtime、Orchestrator、LangGraph、Collector、Analyst、**混合检索与引用问答、日报/周报、Reviewer、业务 API、前端核心页面、评估集 v1** 已完成；Knowledge/Trend 属二期；**认证与 RBAC（JWT、/auth/*、/me、admin/editor/viewer）已于 2026-12-17 落地**（TD-08 关闭） |
 | 阶段 2：二期 | 🟡 基本完成（BERTopic 话题发现、订阅推送属三期） | **Knowledge Agent（事件聚类/主题/实体归一/知识四状态/待证实）、Trend Agent（外部信号/每日指标/四类信号/证据化解读）、周报趋势章节、Reviewer LLM 事实核查、单条资讯解读与重点推荐、知识库与趋势 API/前端、评估集 importance_rank 与批次对比** 已完成；BERTopic 候选话题发现与阈值样本校准未做 |
-| 阶段 3：三期 | 🟡 基本完成（认证与 CI 实跑属上线前 P1） | **订阅 CRUD/匹配/频率闸门与站内/邮件/Webhook 通知（HMAC + 重试）、通知中心与订阅管理页、实体/主题图谱页与实体详情、3 个政策信源接入、MCP Server 5 个只读工具、部署与运维手册** 已完成；「重大变化→知识条目」定向触发与政策源解析校准列入余项 |
+| 阶段 3：三期 | 🟡 基本完成（CI 实跑属上线前 P1） | **订阅 CRUD/匹配/频率闸门与站内/邮件/Webhook 通知（HMAC + 重试）、通知中心与订阅管理页、实体/主题图谱页与实体详情、3 个政策信源接入、MCP Server 5 个只读工具、部署与运维手册** 已完成；「重大变化→知识条目」定向触发与政策源解析校准列入余项 |
 
-需求追踪矩阵当前计数（95 行）：**✅ 71 / 🟡 23 / ⬜ 1 / ⏸ 0**（2026-12-16 v3.4：FR-RPT-01 单条资讯解读与重点推荐落地并 ⬜ → ✅；此前 v3.3 NFR-PERF-01 ⬜ → 🟡）。
+需求追踪矩阵当前计数（95 行）：**✅ 74 / 🟡 20 / ⬜ 1 / ⏸ 0**（2026-12-17 v3.6：NFR-SEC-02 生产 secrets/DB 认证落地并 🟡 → ✅；v3.5 认证与 RBAC 落地）。
 
 ## 2. 里程碑完成情况
 
@@ -44,14 +44,18 @@
 | **FR-RPT-01 单条资讯解读与重点推荐** | ✅ | 2026-12-16 | `app/agents/report.py`（`interpret_article`）、`app/prompts/report.py`、`app/services/interpretation.py`、`app/services/recommendations.py`；API `GET /api/v1/articles/recommended`、`GET/POST /api/v1/articles/{id}/interpretation\|interpret`；前端资讯流「重点推荐」+ 文章详情「单条解读」卡片；`test_interpretation.py` 8 例 + `test_phase1_db.py` 新集成用例；全量 197 passed（183 单元 + 14 DB） |
 | 知识库/实体/主题/图谱/趋势 API | ✅ | 2026-12-16 | `/knowledge`、`/entities`、`/entities/{id}/relations`、`/topics`、`/graph`、`/trends/overview`、`/trends/signals`、`/trends/metrics/{topics,entities}`；OpenAPI 35 路径 |
 | 前端趋势看板与知识库页 | ✅ | 2026-12-16 | `/trends`（概览 + ECharts 热度曲线 + 信号表）、`/knowledge`（筛选 + 详情抽屉 + 引用）；`tsc` + `next build` 14 条路由通过 |
-| Langfuse 观测埋点（TD-09） | 🟡 部分完成（2026-12-16 补齐 T-12~T-14/T-17） | `app/core/observability.py` 接入 langfuse SDK；`agent_runs.langfuse_trace_id` 非空；已实现 T-01~T-11、T-12~T-15、T-17~T-20；T-17 趋势解读 generation 已用真实强模型验证 `[article_id]` 引用约束；`cost_usd` 仍为 0（单价表未配置） |
+| Langfuse 观测埋点（TD-09） | 🟡 部分完成（2026-12-17 成本口径落地） | `app/core/observability.py` 接入 langfuse SDK；`agent_runs.langfuse_trace_id` 非空；已实现 T-01~T-11、T-12~T-15、T-17~T-20；T-17 趋势解读 generation 已用真实强模型验证 `[article_id]` 引用约束；**2026-12-17 新增模型单价表与 `cost_usd`**（`/meta/pricing`、Langfuse `cost_details`、`agent_runs.cost_usd` 归集）；T-16 独立 span 与 T-21~T-24 仍按需 |
 | **订阅匹配与通知投递** | ✅ | 2026-12-16 | `app/services/subscriptions.py`（topic/entity/source/keyword 匹配 + min_score + realtime/24h/7d 闸门 + `(subscription_id, article_id)` 去重）、`app/workers/tasks/subscriptions.py`、Beat `match-subscriptions`(600s)/`deliver-notifications`(120s)；`test_subscriptions_utils.py`、`test_phase3_db.py` |
 | **订阅/通知 API 与前端页** | ✅ | 2026-12-16 | `/api/v1/subscriptions`（GET/POST/PATCH/DELETE/run）、`/api/v1/notifications`（GET + 批量已读）；前端 `/subscriptions`、`/notifications` |
 | **图谱 API 与实体/主题图谱页** | ✅ | 2026-12-16 | `/api/v1/graph`（实体/主题、1~2 跳）、`/entities/{id}` 详情+关系+文章；前端 `/graph`（ECharts force）、`/entities/[id]` |
 | **3 个政策信源接入** | ✅ | 2026-12-16 | `seed_sources.py` `POLICY_SOURCES`（EU AI Act / NIST / 国家网信办）+ `--include-policy`；健康检查 3/3 ok；DB 启用源 18 个（id 286/287/288） |
 | **MCP Server（只读工具）** | ✅ | 2026-12-16 | `app/mcp/server.py` 五工具（search_articles / get_article / search_knowledge / get_trend_overview / list_sources）；`scripts/run_mcp_server.py` 支持 stdio/sse/streamable-http + `--selftest`；`test_mcp_server.py` |
 | **部署与运维手册** | ✅ | 2026-12-16 | `docs/DEPLOYMENT.md`：环境要求、`.env` 分组、首次部署、调度表、监控告警、备份恢复、故障排查、升级与 MCP 接入 |
-| 认证与 RBAC | ⬜ 未开始 | — | 见 `TECHNICAL-DEBT.md` TD-08 |
+| **认证与 RBAC（NFR-SEC-01、FR-API-08）** | ✅ | 2026-12-17 | `app/core/security.py`（Argon2id 哈希、JWT access/refresh、`get_current_user`、`require_admin/editor/viewer`）、`app/api/v1/auth.py`（`/auth/login`、`/auth/refresh`、`/me`）、`app/services/users.py`、`scripts/{create_user,seed_users}.py`、`schema.sql` §12 + Alembic `0002_seed_default_users`；写接口/审核/发布/订阅通知 API 已保护（401/403）；前端 `/login` + token 自动刷新；`test_auth.py` 51 例，单元 234 passed、ruff、前端 build 16 路由 |
+| **模型单价表与 cost_usd（TD-09）** | ✅ | 2026-12-17 | `app/services/pricing.py`（`pricing_v1`、分档输入/输出单价、`estimate_cost`/`cost_details`）、`LLMResponse.cost_usd`、Langfuse `cost_details` 上报、`/api/v1/meta/pricing`；Runtime/Analyst/Knowledge/Trend/Reviewer/Report/QA 记录点归集到 `agent_runs.cost_usd`；`test_pricing.py` 4 例 |
+| **默认账号弱密码治理（TD-D26）** | ✅ | 2026-12-17 | `schema.sql` 与 Alembic `0002` 不再写死弱密码（生产跳过种子）；`seed_users.py`/`create_user.py` 支持 `--random` 与 `--allow-weak`；生产环境弱密码/纯数字/短密码直接拒绝；`security_checks` 与 `security_check.py` 核验默认账号 |
+| **评估回归 CI 门禁（TD-10）** | ✅ | 2026-12-17 | `app/services/evaluation.regression_gate` + `eval_regression.py --compare --fail-on-regression --max-regression`（回退退出码 2）；CI `backend-db` 增加门禁 step（无批次自动跳过）；单测 3 例 |
+| **生产 PG 认证与 secrets（TD-D12 / NFR-SEC-02）** | ✅ | 2026-12-17 | `deploy/docker-compose.prod.yml`（scram-sha-256 + 必填密码）、`.env.production.example`、`app/core/security_checks.py` + 启动拒绝不安全配置、`scripts/security_check.py`；基础/生产 compose `config` 通过，`test_security_checks.py` 7 例 |
 
 ## 2.1 二期核心链路
 
@@ -73,6 +77,18 @@
 | 政策信源 | 健康检查 3/3 ok（`docs/source-health-report-policy.json`）；DB 启用源 18 个（政策 id 286/287/288）；286/288 直采各 2 条 `success` |
 | MCP 自检 | `run_mcp_server.py --selftest` 5/5 OK：`search_articles("agent memory",3)` 向量命中 article 28、`get_article(28)`、`search_knowledge` 返回知识 id 9、`get_trend_overview` 最新指标日 2026-12-15、`list_sources` total 18 |
 | 图谱 | `/api/v1/graph` 与 `/entities/{id}` 返回实体/主题节点与关系；前端 `/graph`、`/entities/[id]` 构建通过 |
+
+## 2.4 认证与 RBAC（2026-12-17）
+
+| 环节 | 结果 |
+|---|---|
+| 密码与 token | Argon2id 哈希（`hash_password` / `verify_password`）；JWT access（默认 30 分钟）+ refresh（默认 7 天），claims 含 `sub/email/role/type/jti/iat/exp`，校验签名、过期、类型；refresh 轮换并重新校验用户 `is_active` |
+| 认证接口 | `POST /api/v1/auth/login`（邮箱或裸账户名，如 `admin` 自动补全 `@ai-radar.local`；错误 401、停用 403）、`POST /api/v1/auth/refresh`（body 或 Bearer 传 refresh token）、`GET /api/v1/me`（需 access token） |
+| 角色权限 | `admin`：全部（含 `PATCH /sources/{id}`）；`editor`（含 admin）：创建任务/取消恢复、生成报告/解读、触发采集、审核与发布、触发订阅匹配；`viewer`（任意登录用户）：查看、检索、问答、管理本人订阅与通知。未认证 401（`WWW-Authenticate: Bearer`），角色不足 403 |
+| 数据归属 | 订阅/通知按当前用户隔离（非 admin 仅见本人，admin 可管理全部）；人工审核写 `reviews.reviewer_id`；用户触发的任务写 `agent_runs.user_id` |
+| 默认账号 | `admin` / `123456`（admin）、`user001` / `123456`（viewer），邮箱 `@ai-radar.local`；由 `schema.sql` §12、Alembic `0002_seed_default_users`、`scripts/seed_users.py` 幂等初始化。⚠ 默认密码仅用于开发/验收，上线前必须用 `scripts/create_user.py --update-existing` 修改 |
+| 前端 | 新增 `/login` 页；`lib/auth.ts` 本地保存 token 与用户；`apiFetch` 自动附加 `Authorization: Bearer`，401 时用 refresh token 刷新并重试一次；AppShell 显示当前用户/角色与退出 |
+| 验证 | `tests/unit/test_auth.py` 51 例（哈希/JWT/登录/刷新/me/停用/角色依赖/受保护接口 401·403 矩阵/用户 upsert）；全量 **248 passed**（234 单元 + 14 DB 集成）；`ruff` 通过；`npm run typecheck` + `npm run build` 16 路由通过；实库迁移 `0002_seed_default_users` 已应用，后端镜像重建并重启，live smoke：admin/user001 登录 200、错误密码 401、`/me` 200/401、refresh 200/401、viewer 调 `POST /runs` 与 `/reviews/pending` 403、admin `/reviews/pending` 200、viewer 订阅归属 user_id=3 且 admin 可删除 |
 
 ## 3. 最近一次真实模型实测（2026-12-15，run 29）
 
@@ -108,22 +124,22 @@
 
 | 项 | 状态 | 说明 |
 |---|---|---|
-| 单元测试 | ✅ 183 passed | `cd backend; .venv\Scripts\python.exe -m pytest -q`（新增单条解读/推荐 8 例；不含 DB 集成时 14 个用例 skipped） |
-| DB 集成测试 | ✅ 14 passed | `RUN_DB_TESTS=1` + `DATABASE_URL=postgresql+psycopg://airadar@localhost:5432/airadar`（`test_phase3_db.py` 与二期用例同批执行，合计 197 passed） |
+| 单元测试 | ✅ 255 passed | `cd backend; .venv\Scripts\python.exe -m pytest -q -m "not db"`（2026-12-17 新增认证/RBAC 51 例、密码策略 7 例、定价 4 例、安全配置 7 例、评估门禁 3 例；不含 DB 集成时 14 个用例 deselected） |
+| DB 集成测试 | ✅ 14 passed | 2026-12-17 复跑：`RUN_DB_TESTS=1 DATABASE_URL="postgresql+psycopg://airadar@localhost:5432/airadar" pytest -q` → **14 passed**，全量合计 **269 passed** |
 | 代码检查 | ✅ | `ruff check app scripts tests` |
-| 前端 | ✅ | `npm run typecheck` + `npm run build`（含 `/subscriptions` 22.6kB、`/notifications`、`/graph`、`/entities/[id]`） |
+| 前端 | ✅ | `npm run typecheck` + `npm run build`（16 路由，含新增 `/login`；`apiFetch` Bearer + refresh 自动重试；`/subscriptions`、`/notifications`、`/graph`、`/entities/[id]`） |
 | LLM/Embedding 冒烟 | ✅ 4/4 | `scripts/smoke_llm.py`；2026-12-16 LLM 三档（DeepSeek `deepseek-flash`）通过，Embedding 为本地 ONNX `bge-m3`（宿主机 `--skip-llm` `dim=1024` 冷启动约 3.9s；容器内同命令 `dim=1024` 冷启动约 18s）；不再依赖本机 Ollama |
 | Langfuse 上报 | ✅ 手工验证 | `scripts/smoke_langfuse.py`（QA run 90、日报 run 91）+ 本地 `collect_source`；通过 Langfuse `/api/public/v2/observations` 确认收到 run:88~91 与 `collector.crawl_source` 观测，`qa.answer` usage 763 tokens |
 | 真实模型 E2E | ✅ 手工 | `scripts/smoke_analyst.py`、`scripts/eval_regression.py`（六类评估集，`--judge` 真实 LLM 判定）、趋势解读真实强模型验证；尚未纳入 CI |
-| CI | 🟡 配置就绪，待推送实跑 | `.github/workflows/ci.yml` 已扩展为 4 个 job（backend lint+单元、backend-db pgvector 集成、frontend、compose-config）；远端 `origin` = `https://github.com/userdodo3708/AI_news.git`；本地等价命令全部通过（183 单元 / 197 含 DB / ruff / tsc+build / compose config），待提交推送后首次实跑 |
+| CI | 🟡 配置就绪，待推送实跑 | `.github/workflows/ci.yml` 5 个 job：backend（ruff + 单元）、backend-db（pgvector 集成 + `eval_regression --compare --fail-on-regression` 门禁）、frontend（typecheck + build）、compose-config（默认 + frontend profile）、可选 `llm-smoke`（workflow_dispatch + Secrets）；本地等价命令全部通过（255 单元 / 269 含 DB / ruff / tsc+build / compose config），待推送后首次实跑 |
 
 ## 5. 下一步
 
-1. **认证与 RBAC（P1）**：`/auth/login`、`/auth/refresh`、`/me`，保护写接口与审核/发布/订阅操作。
-2. **观测余项**：配置模型单价表计算 `cost_usd`；Langfuse 看板增加趋势/知识/订阅链路视图。
+1. **托管 CI 首跑**：推送后观察 5 个 job（含 eval 门禁）并修复；在仓库配置 `LLM_*` Secrets 后手动触发 `run_llm_smoke`（TD-18）。
+2. **观测余项**：补 T-16 指标/信号 span；Langfuse 看板增加趋势/知识/订阅链路视图；按真实单价核算单篇成本（TD-09）。
 3. **订阅余项**：订阅命中触发定向 `knowledge.reconcile`（TD-D24）、通知 payload 持久化评估、用户级静音时段。
 4. **信源补强**：政策源专用选择器/编码样本与分页（TD-D25）、每源验收样本与 Playwright（TD-17）、更多信源按批接入（TD-14 余项）。
-5. **质量门禁**：评估集人工金标与样本扩充、`--compare` 接入 CI、CI 实跑与真实模型按需回归（TD-10/18）、token 级 SSE（TD-D17）。
+5. **质量门禁**：评估集人工金标与样本扩充（TD-10 余项）、真实模型按需回归、token 级 SSE（TD-D17）。
 6. **二期余项**：BERTopic 候选话题与阈值校准（TD-D21）、外部信号扩展（TD-D22）、知识冲突召回增强（TD-D23）。
 
 详细拆分、验收标准与优先级见 `TECHNICAL-DEBT.md`。
@@ -150,3 +166,5 @@
 | 2026-12-16 | **NFR-PERF-01 性能统计落地**：新增 `app/services/perf.py`（端到端口径 `articles.analyzed_at − raw_documents.fetched_at`，仅 `status IN ('analyzed','reviewed')` 且无 `duplicate_of`；线性插值 P50/P95/P99；目标判定 pass/fail/insufficient_samples/no_data；按本地日聚合）、`scripts/perf_report.py`（`--days/--since/--until/--target-minutes/--min-samples/--slowest/--json/--database-url`，附带 succeeded Agent 运行耗时）、`tests/unit/test_perf_report.py`（7 用例）；实库试跑 `--days 0`：9 篇样本 P50=621.33 / P95=634.97 分钟（手工隔日分析 + 样本不足 100 条 → `insufficient_samples`，不构成达标结论），succeeded run P50=0.05 / P95=0.88 分钟；ruff 通过、单元 **175 passed**（+7）、含 DB 合计 **188**；RTM 升 v3.3：NFR-PERF-01 ⬜ → 🟡、备注改准确（已有时间戳/`latency_ms`/Langfuse 基础埋点，缺持续调度样本与压测）；计数 95：✅ 70 / 🟡 23 / ⬜ 2 |
 | 2026-12-16 | **FR-RPT-01 单条资讯解读与重点推荐**：新增 `app/prompts/report.py`（`report.interpret.v1`）、`app/services/interpretation.py`（材料构造、提示词、证据子串校验/丢弃、T3/T4 或待证实不得「重点关注」并注明待证实、两次校验失败/模型不可用降级模板、Markdown 渲染与还原）、`app/services/recommendations.py`（重点推荐/值得关注/一般关注 + 可解释理由）；ReportAgent 新增 `interpret_article`（强模型 → 写 `reports(custom)` + `report_citations[1]` → 同 run Reviewer `citation_check`，未发布报告复用）；API `GET /api/v1/articles/recommended`（默认 `final_score ≥ 75` 最近 7 天，`limit/min_score/days/category/source_id`）、`GET /api/v1/articles/{id}/interpretation`、`POST /api/v1/articles/{id}/interpret`；前端资讯流「重点推荐」与文章详情「单条解读」卡片；测试新增 `tests/unit/test_interpretation.py` 8 例与 1 DB 集成用例；ruff、前端 typecheck/build 通过；单元 **183 passed**、含 DB **197 passed**；RTM v3.4：FR-RPT-01 ⬜ → ✅，计数 95：✅ 71 / 🟡 23 / ⬜ 1 |
 | 2026-12-17 | **README 按「合格 README 12 模块」规范重构**：按 `02一个合格的README文档.md` 组织为项目介绍 / 核心功能 / 技术栈 / 系统架构 / 项目目录 / 环境要求 / 安装部署 / 配置说明 / 使用示例 / 核心流程 / 开发规范 / 后续规划 12 节，补齐信源分级、Beat 11 项调度、订阅匹配规则、MCP 客户端配置与单条解读示例；历史实测细节保留在本文档；同步 RTM v3.4 计数（71/23/1）与测试 197（183 单元 + 14 DB）；重新生成 `docs/source-health-report-policy.json`（政策源 3/3 ok，首次运行遇 TLS/连接抖动，重跑恢复） |
+| 2026-12-17 | **认证与 RBAC 落地（NFR-SEC-01 / FR-API-08，TD-08 关闭）**：新增 `app/core/security.py`（Argon2id、JWT access/refresh、`get_current_user`、`require_admin/editor/viewer`）、`app/api/v1/auth.py`、`app/services/users.py`、`scripts/{create_user,seed_users}.py`；`schema.sql` §12 + Alembic `0002_seed_default_users`；写接口/审核/发布/订阅通知按角色保护（401/403），订阅与通知按用户隔离；前端 `/login` + Bearer 自动刷新；`test_auth.py` 51 例；实库迁移并 live smoke 通过，全量 248 passed；新增 TD-D26 |
+| 2026-12-17 | **P1 上线前收口（成本 / 密码 / 门禁 / 生产安全）**：①TD-09 成本口径——新增 `app/services/pricing.py`（`pricing_v1`，`LLM_*_INPUT/OUTPUT_PRICE_PER_1K` → `estimate_cost`/`cost_details`）、`LLMResponse.cost_usd`、Langfuse `cost_details` 上报、`GET /api/v1/meta/pricing`，Runtime/Analyst/Knowledge/Trend/Reviewer/Report/QA 记录点归集到 `agent_runs.cost_usd`；②TD-D26——`schema.sql`/Alembic 不再写死弱密码（生产跳过种子），`seed_users.py`/`create_user.py` 支持 `--random`（仅打印一次）与 `--allow-weak`，生产拒绝弱密码/纯数字/短密码；③TD-10/TD-18——`regression_gate` + `eval_regression --compare --fail-on-regression --max-regression`（回退退出码 2），CI 扩为 5 job（新增门禁 step 与可选 `llm-smoke`）；④TD-D12/NFR-SEC-02——`deploy/docker-compose.prod.yml`（scram-sha-256 + 必填密码）、`.env.production.example`、`app/core/security_checks.py`（生产 JWT/CORS/DB 密码/Webhook/S3/初始密码校验，错误拒绝启动）、`scripts/security_check.py`；测试 **269 passed（255 单元 + 14 DB）**、ruff、前端 typecheck/build、基础与生产 compose `config` 通过；实库 `security_check.py` 正确告警 admin/user001 仍为开发密码；RTM v3.6 计数 95：✅ 74 / 🟡 20 / ⬜ 1 |

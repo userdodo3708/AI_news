@@ -115,7 +115,7 @@ gantt
 | 单篇成本与 token 可在 `agent_runs`/Langfuse 查看 | 🟡 | token 已计量并上报；`cost_usd` 仍为 0（未配置模型单价表，TD-09） |
 | W5 评估集 v1（summary/classification/entity_extraction/dedup/qa）与回归脚本 | ✅ | 五类用例 53 条、`eval_results` 145 条；qa Recall@5=100%、summary 可定位 100%/忠实度 91.9%、classification 77.8%、entity 落地率 92.7%、dedup 20 负例全对 |
 | 集成测试与 E2E 回归初版 | 🟡 | 138 单元 + 7 DB 集成；真实模型 E2E 与评估为手工触发，未纳入 CI（TD-18） |
-| 一期 DoD 之外的前置项：认证与 RBAC | ⬜ | 不在 W2~W5 任务表内，按上线前 P1 处理（TD-08） |
+| 一期 DoD 之外的前置项：认证与 RBAC | ✅（2026-12-17 补齐） | 按上线前 P1 处理；已落地 `/auth/login`、`/auth/refresh`、`/me`、Argon2id 哈希、admin/editor/viewer 依赖、写/审核/发布/订阅接口保护与默认账号 admin/123456、user001/123456（TD-08 关闭） |
 
 **评审结论**：一期 MVP 主链路（采集 → 分析 → 入库 → 检索问答 → 每日简报 → 人工审核）已跑通并具备回归手段，可进入二期；仍需在二期并行补齐评估金标/规模、CI 门禁、认证与 `cost_usd` 计量。
 
@@ -149,7 +149,7 @@ gantt
 | 部署文档与运维手册 | ✅ | `docs/DEPLOYMENT.md`：环境要求、`.env` 分组、首次部署、调度表、监控告警、备份恢复、故障排查、升级、MCP 接入 |
 | 全量回归通过 | ✅ | `pytest` **181 passed**（168 单元 + 13 DB）、`ruff check app scripts tests` 通过、前端 `typecheck` + `build` 通过 |
 | 期终评审 DoD 端到端语句（抓取→入库→趋势→周报） | ✅ / 🟡 | 一期/二期已在真实信源 + 真实模型下端到端跑通（run 29/61/81 + 趋势解读实测）；本期未再复跑完整 composite 链路（避免重复消耗 token），回归依赖集成测试 |
-| 认证与 RBAC、CI 实跑 | ⬜ | 不在本期任务表内，按上线前 P1 处理（TD-08、TD-18） |
+| 认证与 RBAC、CI 实跑 | 🟡 | 认证与 RBAC 已于 2026-12-17 落地（TD-08 关闭，证据见 `PROGRESS.md` §2.4）；CI 实跑仍按上线前 P1 处理（TD-18） |
 
 **评审结论**：三期目标（订阅推送、图谱与订阅/通知页面、政策信源、MCP、部署手册）已基本达成，AI Radar 三阶段功能范围全部落地；剩余为订阅驱动的知识定向更新（TD-D24）、政策源解析校准（TD-D25）、更多信源分批接入（TD-14 余项）与上线前 P1（认证、CI、评估金标）。
 

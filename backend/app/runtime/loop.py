@@ -188,6 +188,7 @@ class AgentLoop:
                         tokens_in=resp.tokens_in,
                         tokens_out=resp.tokens_out,
                         latency_ms=resp.latency_ms,
+                        cost_usd=resp.cost_usd,
                     )
                     return AgentResult({"text": resp.text}, local_steps, ctx.tokens_used)
                 try:
@@ -202,6 +203,7 @@ class AgentLoop:
                         latency_ms=resp.latency_ms,
                         status="error",
                         error=str(exc),
+                        cost_usd=resp.cost_usd,
                     )
                     if json_corrections > 1:
                         raise AgentOutputError(f"agent {ctx.agent_name} 连续两次输出非法 JSON") from None
@@ -214,6 +216,7 @@ class AgentLoop:
                     tokens_in=resp.tokens_in,
                     tokens_out=resp.tokens_out,
                     latency_ms=resp.latency_ms,
+                    cost_usd=resp.cost_usd,
                 )
                 return AgentResult(data, local_steps, ctx.tokens_used)
 
@@ -241,6 +244,7 @@ class AgentLoop:
                         error=str(exc),
                         tokens_in=0 if tokens_recorded else resp.tokens_in,
                         tokens_out=0 if tokens_recorded else resp.tokens_out,
+                        cost_usd=0.0 if tokens_recorded else resp.cost_usd,
                     )
                     if step_obs is not None:
                         step_obs.update(level="ERROR", status_message=str(exc)[:300], output={"error": str(exc)[:500]}).end()
@@ -259,6 +263,7 @@ class AgentLoop:
                     output=output,
                     tokens_in=0 if tokens_recorded else resp.tokens_in,
                     tokens_out=0 if tokens_recorded else resp.tokens_out,
+                    cost_usd=0.0 if tokens_recorded else resp.cost_usd,
                     latency_ms=latency_ms,
                     status=status,
                     error=error,
@@ -327,6 +332,7 @@ class AgentLoop:
         latency_ms: int = 0,
         status: str = "ok",
         error: str | None = None,
+        cost_usd: float = 0.0,
     ) -> None:
         step_no = record_step(
             ctx.db,
@@ -340,6 +346,7 @@ class AgentLoop:
             latency_ms=latency_ms,
             status=status,
             error=error,
+            cost_usd=cost_usd,
         )
         ctx.step_no = step_no or (ctx.step_no + 1)
         ctx.tokens_used += int(tokens_in or 0) + int(tokens_out or 0)

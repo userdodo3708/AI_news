@@ -14,6 +14,7 @@ from app.agents.reviewer import ReviewerAgent
 from app.core.config import get_settings
 from app.core.llm import LLMClient
 from app.core.observability import get_tracer, trace_id_for_run, trace_scope
+from app.core.security import require_editor
 from app.db.models import (
     Article,
     ArticleChunk,
@@ -24,6 +25,7 @@ from app.db.models import (
     Report,
     ReportCitation,
     Source,
+    User,
 )
 from app.db.session import get_db
 from app.runtime.context import AgentContext
@@ -267,7 +269,11 @@ def get_article_interpretation(article_id: int, db: Session = Depends(get_db)) -
 
 
 @router.post("/{article_id}/interpret")
-def interpret_article(article_id: int, db: Session = Depends(get_db)) -> dict[str, Any]:
+def interpret_article(
+    article_id: int,
+    user: User = Depends(require_editor),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
     """生成文章单条解读（FR-RPT-01）：强模型基于已入库材料生成，写入 reports(custom) 并做引用规则校验。"""
     article = db.get(Article, article_id)
     if article is None:
@@ -278,7 +284,13 @@ def interpret_article(article_id: int, db: Session = Depends(get_db)) -> dict[st
         raise HTTPException(status_code=409, detail=f"文章状态为 {article.status}，仅 analyzed/reviewed 可解读")
 
     settings = get_settings()
-    run = create_run(db, goal=f"单条资讯解读：{article.title[:200]}", trigger_type="user", settings=settings)
+    run = create_run(
+        db,
+        goal=f"单条资讯解读：{article.title[:200]}",
+        trigger_type="user",
+        user_id=int(user.id),
+        settings=settings,
+    )
     run.status = "running"
     run.started_at = datetime.now(UTC)
     tracer = get_tracer(settings)

@@ -15,6 +15,8 @@ from app.agents.report import ReportAgent
 from app.core.config import get_settings
 from app.core.llm import LLMClient
 from app.core.observability import get_tracer, trace_id_for_run, trace_scope
+from app.core.security import require_viewer
+from app.db.models import User
 from app.db.session import get_db
 from app.runtime.context import AgentContext
 from app.runtime.errors import AgentError
@@ -74,9 +76,9 @@ def search(body: SearchBody, db: Session = Depends(get_db)) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-def _run_qa(db: Session, body: QaBody) -> dict[str, Any]:
+def _run_qa(db: Session, body: QaBody, *, user_id: int | None = None) -> dict[str, Any]:
     settings = get_settings()
-    run = create_run(db, goal=body.question, trigger_type="user", settings=settings)
+    run = create_run(db, goal=body.question, trigger_type="user", user_id=user_id, settings=settings)
     run.status = "running"
     run.started_at = datetime.now(UTC)
     # T-01 问答任务根 trace（/qa 不经 LangGraph，直接在此建立 trace 与作用域）
@@ -141,8 +143,12 @@ def _run_qa(db: Session, body: QaBody) -> dict[str, Any]:
 
 
 @router.post("/qa")
-def qa(body: QaBody, db: Session = Depends(get_db)) -> Any:
-    result = _run_qa(db, body)
+def qa(
+    body: QaBody,
+    user: User = Depends(require_viewer),
+    db: Session = Depends(get_db),
+) -> Any:
+    result = _run_qa(db, body, user_id=int(user.id))
     if not body.stream:
         return result
 

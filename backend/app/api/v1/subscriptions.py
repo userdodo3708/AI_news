@@ -1,6 +1,9 @@
 """订阅与通知接口（DEVELOPMENT_PLAN §7.5，三期）。
 
-无认证阶段：订阅归属默认系统用户（`DEFAULT_USER_EMAIL`），后续接入认证后改为当前用户。
+认证与归属（NFR-SEC-01 / §9）：
+- 所有订阅/通知接口需要登录（admin/editor/viewer 均可管理自己的订阅与通知）；
+- 非 admin 只能看到并操作自己的订阅与通知，admin 可查看与管理全部；
+- 触发匹配/投递（`/subscriptions/run`）属于后台任务触发，要求 admin/editor。
 """
 
 from __future__ import annotations
@@ -12,12 +15,12 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
-from app.db.models import Article, Entity, Notification, Source, Subscription, Topic
+from app.core.security import require_editor, require_viewer
+from app.db.models import Article, Entity, Notification, Source, Subscription, Topic, User
 from app.db.session import get_db
 from app.services.subscriptions import (
     SubscriptionError,
     deliver_pending,
-    ensure_default_user,
     match_and_notify,
     notification_payload,
     validate_subscription_payload,
@@ -25,6 +28,15 @@ from app.services.subscriptions import (
 from app.services.subscriptions import mark_read as mark_notifications_read
 
 router = APIRouter(tags=["subscriptions"])
+
+
+def _is_admin(user: User) -> bool:
+    return user.role == "admin"
+
+
+def _check_owner(user: User, subscription: Subscription) -> None:
+    if not _is_admin(user) and int(subscription.user_id) != int(user.id):
+        raise HTTPException(status_code=403, detail="无权操作他人的订阅")
 
 
 def _serialize(db: Session, subscription: Subscription) -> dict[str, Any]:
@@ -61,9 +73,12 @@ def _serialize(db: Session, subscription: Subscription) -> dict[str, Any]:
 def list_subscriptions(
     active: bool | None = None,
     limit: int = 50,
+    user: User = Depends(require_viewer),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     stmt = select(Subscription).order_by(Subscription.id.desc())
+    if not _is_admin(user):
+        stmt = stmt.where(Subscription.user_id == int(user.id))
     if active is not None:
         stmt = stmt.where(Subscription.active.is_(active))
     total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
@@ -72,13 +87,15 @@ def list_subscriptions(
 
 
 @router.post("/subscriptions")
-def create_subscription(payload: dict[str, Any], db: Session = Depends(get_db)) -> dict[str, Any]:
-    settings = get_settings()
+def create_subscription(
+    payload: dict[str, Any],
+    user: User = Depends(require_viewer),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
     try:
         data = validate_subscription_payload(payload)
     except SubscriptionError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
-    user = ensure_default_user(db, settings)
     subscription = Subscription(user_id=int(user.id), active=bool(payload.get("active", True)), **data)
     db.add(subscription)
     db.commit()
@@ -88,11 +105,15 @@ def create_subscription(payload: dict[str, Any], db: Session = Depends(get_db)) 
 
 @router.patch("/subscriptions/{subscription_id}")
 def update_subscription(
-    subscription_id: int, payload: dict[str, Any], db: Session = Depends(get_db)
+    subscription_id: int,
+    payload: dict[str, Any],
+    user: User = Depends(require_viewer),
+    db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     subscription = db.get(Subscription, subscription_id)
     if subscription is None:
         raise HTTPException(status_code=404, detail="订阅不存在")
+    _check_owner(user, subscription)
     if "min_score" in payload:
         value = float(payload["min_score"])
         if value < 0 or value > 100:
@@ -114,18 +135,27 @@ def update_subscription(
 
 
 @router.delete("/subscriptions/{subscription_id}")
-def delete_subscription(subscription_id: int, db: Session = Depends(get_db)) -> dict[str, Any]:
+def delete_subscription(
+    subscription_id: int,
+    user: User = Depends(require_viewer),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
     subscription = db.get(Subscription, subscription_id)
     if subscription is None:
         raise HTTPException(status_code=404, detail="订阅不存在")
+    _check_owner(user, subscription)
     db.delete(subscription)
     db.commit()
     return {"deleted": subscription_id}
 
 
 @router.post("/subscriptions/run")
-def run_subscriptions(settings: Settings = Depends(get_settings), db: Session = Depends(get_db)) -> dict[str, Any]:
-    """手动触发一轮匹配 + 投递（便于联调与验收）。"""
+def run_subscriptions(
+    user: User = Depends(require_editor),
+    settings: Settings = Depends(get_settings),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """手动触发一轮匹配 + 投递（便于联调与验收，admin/editor）。"""
     matched = match_and_notify(db, settings)
     delivered = deliver_pending(db, settings, sleep=lambda _seconds: None)
     return {"match": matched, "deliver": delivered}
@@ -136,9 +166,16 @@ def list_notifications(
     unread_only: bool = False,
     status: str | None = None,
     limit: int = 50,
+    user: User = Depends(require_viewer),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    stmt = select(Notification).order_by(Notification.id.desc())
+    stmt = (
+        select(Notification)
+        .join(Subscription, Subscription.id == Notification.subscription_id)
+        .order_by(Notification.id.desc())
+    )
+    if not _is_admin(user):
+        stmt = stmt.where(Subscription.user_id == int(user.id))
     if unread_only:
         stmt = stmt.where(Notification.read_at.is_(None))
     if status:
@@ -158,9 +195,17 @@ def list_notifications(
 
 
 @router.post("/notifications/read")
-def read_notifications(payload: dict[str, Any] | None = None, db: Session = Depends(get_db)) -> dict[str, Any]:
+def read_notifications(
+    payload: dict[str, Any] | None = None,
+    user: User = Depends(require_viewer),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
     ids = (payload or {}).get("ids")
     if ids is not None and not isinstance(ids, list):
         raise HTTPException(status_code=400, detail="ids 需为数组")
-    updated = mark_notifications_read(db, [int(item) for item in ids] if ids else None)
+    updated = mark_notifications_read(
+        db,
+        [int(item) for item in ids] if ids else None,
+        user_id=None if _is_admin(user) else int(user.id),
+    )
     return {"updated": updated}

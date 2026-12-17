@@ -190,6 +190,7 @@ def review_report_facts(
         "issues": issues,
         "tokens_in": int(resp.tokens_in),
         "tokens_out": int(resp.tokens_out),
+        "cost_usd": float(getattr(resp, "cost_usd", 0.0) or 0.0),
         "latency_ms": int((time.perf_counter() - started) * 1000),
         "reviewer_type": "llm",
     }
@@ -281,6 +282,9 @@ class ReviewerAgent:
                 tool_name=str(check_type),
                 input={"target_type": target_type, "target_id": target_id},
                 output={"verdict": verdict, "details": details},
+                tokens_in=int(details.get("tokens_in") or 0),
+                tokens_out=int(details.get("tokens_out") or 0),
+                cost_usd=float(details.get("cost_usd") or 0.0),
             )
             ctx.step_no += 1
             results.append({"check_type": str(check_type), "verdict": verdict, "details": details})

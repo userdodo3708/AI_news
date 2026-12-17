@@ -13,7 +13,8 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.db.models import AgentRun, AgentStep
+from app.core.security import require_editor
+from app.db.models import AgentRun, AgentStep, User
 from app.db.session import get_db
 from app.services.runs import (
     cancel_run,
@@ -39,11 +40,16 @@ class RunResume(BaseModel):
 
 
 @router.post("", status_code=201)
-def create_run_endpoint(body: RunCreate, db: Session = Depends(get_db)) -> dict:
+def create_run_endpoint(
+    body: RunCreate,
+    user: User = Depends(require_editor),
+    db: Session = Depends(get_db),
+) -> dict:
     run = create_run(
         db,
         goal=body.goal,
         trigger_type=body.trigger_type,
+        user_id=int(user.id),
         token_budget=body.token_budget,
         max_steps=body.max_steps,
     )
@@ -81,7 +87,9 @@ def get_run_steps(run_id: int, db: Session = Depends(get_db)) -> dict:
 
 
 @router.post("/{run_id}/cancel")
-def cancel_run_endpoint(run_id: int, db: Session = Depends(get_db)) -> dict:
+def cancel_run_endpoint(
+    run_id: int, user: User = Depends(require_editor), db: Session = Depends(get_db)
+) -> dict:
     run = db.get(AgentRun, run_id)
     if run is None:
         raise HTTPException(status_code=404, detail="run not found")
@@ -91,7 +99,9 @@ def cancel_run_endpoint(run_id: int, db: Session = Depends(get_db)) -> dict:
 
 
 @router.post("/{run_id}/resume", status_code=202)
-def resume_run_endpoint(run_id: int, body: RunResume, db: Session = Depends(get_db)) -> dict:
+def resume_run_endpoint(
+    run_id: int, body: RunResume, user: User = Depends(require_editor), db: Session = Depends(get_db)
+) -> dict:
     run = db.get(AgentRun, run_id)
     if run is None:
         raise HTTPException(status_code=404, detail="run not found")

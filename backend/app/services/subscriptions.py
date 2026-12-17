@@ -36,7 +36,7 @@ class SubscriptionError(ValueError):
 
 
 def ensure_default_user(db: Session, settings: Settings) -> User:
-    """无认证阶段：使用/创建默认系统用户（role=editor）作为订阅所有者。"""
+    """系统/后台任务使用的默认用户（role=editor），用于无需登录用户的订阅与测试场景。"""
     user = db.scalar(select(User).where(User.email == settings.default_user_email))
     if user is None:
         user = User(email=settings.default_user_email, display_name="系统默认用户", role="editor")
@@ -378,8 +378,15 @@ def notification_payload(db: Session, notification: Notification) -> dict[str, A
     return payload
 
 
-def mark_read(db: Session, notification_ids: list[int] | None = None) -> int:
+def mark_read(
+    db: Session, notification_ids: list[int] | None = None, *, user_id: int | None = None
+) -> int:
+    """标记通知已读；传入 user_id 时只操作该用户订阅产生的通知（RBAC 数据隔离）。"""
     stmt = select(Notification).where(Notification.read_at.is_(None))
+    if user_id is not None:
+        stmt = stmt.join(Subscription, Subscription.id == Notification.subscription_id).where(
+            Subscription.user_id == user_id
+        )
     if notification_ids:
         stmt = stmt.where(Notification.id.in_(notification_ids))
     rows = db.scalars(stmt).all()
