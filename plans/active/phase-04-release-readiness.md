@@ -1,0 +1,38 @@
+# 阶段 4：上线准备与持续质量（Active）
+
+- 状态：进行中
+- 开始：2026-12-17（P1 上线前收口与质量基线完成后）
+- 关联变更：`changes/completed/006-cost-pricing-and-release-hardening/`、`changes/completed/007-p1-quality-baseline/`、`changes/completed/008-docs-structure-normalization/`（文档治理）
+- 需求：NFR-QUAL-03、NFR-PERF-01、NFR-DEP-01、NFR-REL-01、FR-ANA-05、FR-SUB-03、FR-API-07
+
+## 目标
+
+在功能范围完成后，补齐上线所需的可证明质量与运维闭环：人工金标、生产部署演练、性能样本、信源持续告警、数据保留清理，以及 P2 增强项。
+
+## 任务清单
+
+| # | 任务 | 优先级 | 验收 | 状态 |
+|---|---|---|---|---|
+| 1 | 人工金标复核与扩量（TD-10 余项） | P1 | `eval_labels.py --summary` 显示 human 金标达到规模；`eval_regression --label-source human` 出报告；更新指标结论 | 待开始 |
+| 2 | 配置仓库 `LLM_*` Secrets，手动触发 `llm-smoke` | P1 | 可选 job success 记录到 CI 文档 | 待开始 |
+| 3 | 真实转载/同事件样本阈值校准 | P1 | `calibrate_thresholds.py` 输出扫描结果，人工确认后调整 `L4_DUPLICATE_THRESHOLD` / 事件阈值并更新版本/文档 | 待开始 |
+| 4 | 快照清理任务（TD-D11） | P1 | 按 `S3_SNAPSHOT_RETENTION_DAYS=180` 清理对象存储快照；dry-run + 测试 | 待开始 |
+| 5 | 生产部署演练 | P1 | `.env.production` 配置 → `security_check.py` 无 error → prod compose 启动 → `readyz` ok → `seed_users.py --random` → 冒烟 | 待开始 |
+| 6 | 持续运行性能样本（NFR-PERF-01） | P1 | `perf_report.py` 样本 ≥100 条后给出 P95 是否 ≤15 分钟的结论 | 进行中（待积累） |
+| 7 | 前端容器镜像实测构建 | P1 | `docker compose --profile frontend build` 成功并记录 | 待开始 |
+| 8 | 订阅命中触发定向 `knowledge.reconcile`（TD-D24） | P2 | 订阅目标重大变化后知识条目更新并有测试 | 待开始 |
+| 9 | 更多信源按批接入（TD-14 余项） | P2 | 每批健康检查通过、fixtures、seed、`source_healthcheck` 报告 | 待开始 |
+| 10 | 外部信号扩展 / 冲突召回 / 专题报告（TD-D22/D23/04） | P2/P3 | 各自变更记录与测试 | 待开始 |
+
+## 风险
+
+| 风险 | 应对 |
+|---|---|
+| 人工金标耗时且主观性 | 先做小规模双人复核，统一标注口径；未达标前不宣称准确率 |
+| 真实模型成本 | 仅按需手动触发；使用三档路由与预算 |
+| 生产配置遗漏 | 依赖启动安全门 fail-fast + `security_check.py` 清单 |
+| 信源改版 | `structure_changed` 告警 + 每源 fixtures 回归 |
+
+## 结束条件
+
+P1 项全部完成或有明确接受记录；上线检查清单（[docs/development/deployment.md](../../docs/development/deployment.md)）逐项通过；本计划移入 `plans/archive/`。

@@ -3,7 +3,7 @@
 > 自动抓取 AI 领域最新资讯（论文、模型发布、开源项目、融资、政策、技术博客），经去重、分类、摘要、实体抽取后沉淀为可检索知识库，并持续产出趋势分析、日报与周报。
 > 最终目标：对 Agent 说「帮我抓取过去 7 天 AI Agent 方向的重要资讯，整理入库，分析本周趋势，并生成周报」，Agent 自动完成全流程。
 
-**当前状态（2026-12-17）**：阶段 0~3 功能范围已落地；P1 上线前收口完成认证/RBAC、成本单价表与 `cost_usd`（`pricing_v2`，DeepSeek 峰值价上限估算）、默认账号弱密码治理、评估回归 CI 门禁、生产 PostgreSQL 密码认证与 secrets 校验。测试 269 passed（255 单元 + 14 DB）、ruff 与前端构建通过；启用信源 18 个（15 一期 + 3 政策）；CI 5 个 job 已在 GitHub Actions 实跑通过（run `50058138820`，可选真实模型冒烟待配置 Secrets）。需求完成度 95 行（✅ 75 / 🟡 19 / ⬜ 1）见 [需求追踪矩阵](docs/REQUIREMENT_TRACEABILITY_MATRIX.md)，详细进度见 [docs/PROGRESS.md](docs/PROGRESS.md)。
+**当前状态（2026-12-17 基线；文档结构更新于 2026-12-19）**：阶段 0~3 功能范围已落地；P1 上线前收口完成认证/RBAC、成本单价表与 `cost_usd`（`pricing_v2`，DeepSeek 峰值价上限估算）、默认账号弱密码治理、评估回归 CI 门禁、生产 PostgreSQL 密码认证与 secrets 校验；P1 质量基线完成 18 源验收样本/Playwright 降级、评估金标流程、L4 多 chunk 判重、实体向量合并、候选话题发现与阈值校准脚本。测试 **321 passed（304 单元 + 17 DB）**、ruff 与前端构建通过；启用信源 18 个（15 一期 + 3 政策）；CI 5 个 job 已在 GitHub Actions 实跑通过（run `50065857290`，可选真实模型冒烟待配置 Secrets）。需求完成度 95 行（✅ 76 / 🟡 18 / ⬜ 1）见 [需求追踪矩阵](docs/requirements/traceability-matrix.md)，当前阶段与下一步见 [plans/current-phase.md](plans/current-phase.md)，技术债见 [plans/backlog.md](plans/backlog.md)。
 
 ## 目录
 
@@ -19,6 +19,7 @@
 10. [核心流程](#10-核心流程)
 11. [开发规范](#11-开发规范)
 12. [后续规划](#12-后续规划)
+13. [文档体系与结构规范](#13-文档体系与结构规范)
 
 ---
 
@@ -126,59 +127,121 @@ PostgreSQL + pgvector + S3 兼容对象存储（Articles/Entities/Events/Topics/
 
 ## 5. 项目目录
 
+> 完整规范与「规范位置 ↔ 仓库实际位置」映射见 [docs/architecture/project-structure.md](docs/architecture/project-structure.md)；新增文件必须落入对应职责目录。
+
 ```text
-.
-├── CLAUDE.md                  # 上游依据（背景、功能、技术栈、约束、架构、数据模型）
-├── DEVELOPMENT_PLAN.md        # 开发计划基线（架构/数据层/Agent 设计/接口/调度/评估）
-├── schema.sql                 # 数据库结构（27 表 + 评审增补 S1~S10）
-├── sources.md                 # 信源清单与分级（T1~T4）
-├── .env.example               # 环境变量模板（复制为 .env）
-├── .github/workflows/ci.yml   # CI：backend lint+pytest / frontend typecheck+build / compose config
-├── docs/
-│   ├── IMPLEMENTATION-PLAN.md # 里程碑与排期、风险、待审核清单、各期评审（§1.6~§1.8）
-│   ├── PROGRESS.md            # 开发进度、实测记录与测试门禁
-│   ├── TECHNICAL-DEBT.md      # 技术债与后续补全计划
-│   ├── DEPLOYMENT.md          # 部署与运维手册
-│   ├── COMPLETION-REPORT.md   # 项目完成度报告（交付汇总、验收证据、剩余项）
-│   ├── review-decisions.md    # 评审决议 Q1~Q20
-│   ├── langfuse-trace-points.md  # 轨迹埋点规范 T-01~T-24
-│   ├── source-health-report.json         # 15 个一期信源健康检查（2026-12-14）
-│   ├── source-health-report-policy.json  # 3 个政策信源健康检查（2026-12-17，3/3 ok）
-│   └── REQUIREMENT_TRACEABILITY_MATRIX.md  # 需求追踪矩阵
-├── backend/
-│   ├── pyproject.toml         # 依赖与工具配置（extras: collector/agent/trend/storage/embedding/mcp/dev）
-│   ├── alembic.ini / alembic/ # 迁移基线 versions/0001_baseline.py（执行 schema.sql）
+project/
+│
+├── AGENTS.md                    # 开发约束边界（所有 Agent/协作者必读）
+├── CLAUDE.md                    # 同上（Claude Code 入口，与 AGENTS.md 同步）
+├── README.md                    # 项目入口、架构与文档体系说明（本文件）
+├── CHANGELOG.md                 # 版本级变更日志
+├── schema.sql                   # 数据库建表基线（27 表 + 评审增补 S1~S10；CI/Alembic 依赖，保留根目录）
+├── sources.md                   # 信源清单与分级（T1~T4）、抓取合规约定
+├── .env.example                 # 环境变量模板（复制为 .env）
+├── .env.production.example      # 生产环境模板（实际 .env.production 不入库）
+│
+├── docs/                        # 项目技术文档中心
+│   ├── README.md                # 文档地图与职责分工
+│   │
+│   ├── requirements/            # 需求文档（版本内容更迭）
+│   │   ├── overview.md          # 项目整体需求与目标
+│   │   ├── v1.0.md              # 阶段 0 + 一期 MVP 需求
+│   │   ├── v2.0.md              # 二期需求更新
+│   │   ├── v3.0.md              # 三期 + 上线前收口需求
+│   │   ├── traceability-matrix.md  # 需求追踪矩阵（95 行，v3.9）
+│   │   └── features/            # 功能需求拆分：collector / analyst / knowledge / trend / report / subscription / runtime-and-api / non-functional
+│   │
+│   ├── architecture/            # 系统架构设计
+│   │   ├── overview.md          # 系统架构总览与边界
+│   │   ├── system-architecture.md # 分层、模块关系、时序与数据流
+│   │   ├── backend.md           # 后端架构（FastAPI/Celery/pgvector）
+│   │   ├── frontend.md          # 前端架构（Next.js 15 路由与数据获取）
+│   │   ├── project-structure.md # 完整目录树及目录职责
+│   │   └── module-design/       # 模块详细设计：agent-loop / tool-system / context-manager / memory-system / orchestrator-langgraph / collector / analyst / knowledge-agent / trend-agent / report-review / search-qa / data-layer / async-tasks / security-auth / mcp / observability-trace-points
+│   │
+│   ├── api/                     # API 接口文档
+│   │   ├── overview.md          # 约定、鉴权、接口分组与未实现清单
+│   │   └── interfaces/          # auth / runs / articles / search-qa / knowledge-graph / trends / reports-reviews / sources / subscriptions / meta-system
+│   │
+│   ├── database/                # 数据库设计
+│   │   ├── overview.md          # 数据分组、向量字段、生命周期
+│   │   ├── schema.md            # 27 张表表字典
+│   │   └── migrations.md        # Alembic 迁移规范与历史（0001~0003）
+│   │
+│   ├── development/             # 开发规范
+│   │   ├── coding-standards.md  # 编码规范
+│   │   ├── git-workflow.md      # Git 工作流与文档联动
+│   │   ├── testing-guide.md     # 测试指南与常用命令
+│   │   ├── agent-development.md # Agent 开发规范
+│   │   └── deployment.md        # 部署与运维手册
+│   │
+│   ├── testing/                 # 测试体系
+│   │   ├── test-strategy.md     # 测试策略与 CI 门禁
+│   │   ├── regression.md        # 按改动面的回归测试清单
+│   │   └── test-cases/          # unit / integration / source-fixtures / eval 用例说明
+│   │
+│   ├── decisions/               # 架构决策记录 ADR
+│   │   ├── README.md            # ADR 索引与模板
+│   │   ├── ADR-001 ~ ADR-013    # 架构层面决策（仅架构改变才改）
+│   │   └── review-decisions.md  # 人工评审决议 Q1~Q20
+│   │
+│   ├── changes/                 # 模块/需求改动设计与技术影响分析（长期沉淀）
+│   │   ├── README.md
+│   │   └── 001-analyst-pipeline.md ~ 009-docs-structure-normalization.md
+│   │
+│   └── source-health-report*.json  # 信源健康检查报告（脚本输出，保留路径）
+│
+├── plans/                       # 项目开发计划管理（必须录入）
+│   ├── roadmap.md               # 长期路线图与阶段总览
+│   ├── current-phase.md         # 当前阶段状态、基线、下一步与已知限制
+│   ├── backlog.md               # 技术债与遗留问题（TD-*）
+│   ├── active/                  # 正在执行的开发计划
+│   │   └── phase-04-release-readiness.md
+│   └── archive/                 # 已完成阶段计划与原始基线（phase-00~03、development-plan、implementation-plan、progress、completion-report）
+│
+├── changes/                     # 增量开发与变更记录（过程跟踪）
+│   ├── README.md                # 变更管理规范
+│   ├── active/                  # 正在进行的变更（当前无；新变更在此新建 NNN-slug/）
+│   ├── completed/               # 已完成的变更（001~008，008 为文档结构规范化）
+│   └── archive/                 # 废弃或取消的变更
+│
+├── backend/                     # 后端服务（Python + FastAPI + Celery）
+│   ├── pyproject.toml           # 依赖与工具配置（extras: collector/agent/trend/storage/embedding/mcp/dev）
+│   ├── alembic.ini / alembic/   # 迁移基线 0001_baseline + 0002_seed_default_users + 0003_eval_label_source
 │   ├── app/
-│   │   ├── main.py            # FastAPI 入口（/healthz、/readyz、/api/v1/*）
-│   │   ├── core/              # config / llm / embeddings / http / storage / observability / security / security_checks
-│   │   ├── api/v1/            # runs/articles/sources/reports/reviews/search/auth/subscriptions/notifications/entities/topics/trends/knowledge/meta
-│   │   ├── db/                # base.py（Vector(1024) 类型）、models.py（27 表）、session.py
-│   │   ├── runtime/           # Agent Loop、工具白名单、预算与步数、上下文压缩、步骤审计
-│   │   ├── agents/            # orchestrator/collector/analyst/knowledge/trend/report/reviewer + registry
-│   │   ├── graph/             # plan → execute → human_review → finalize + checkpointer
-│   │   ├── collectors/        # adapters（rss/html/github_api）、robots、ratelimit、service、external（GitHub/HN）
-│   │   ├── mcp/               # server.py（5 个只读工具）
-│   │   ├── pipeline/          # url、dedup（SimHash）、chunking、tokenizer（jieba）、evidence（逐字校验）
-│   │   ├── prompts/           # analyst / knowledge / trend / report（含 report.interpret.v1）
-│   │   ├── services/          # search（RRF/问答）、scoring、heat、trends、subscriptions、interpretation、recommendations、evaluation、perf、pricing、users、runs、alerts
-│   │   └── workers/           # celery_app（队列/Beat）+ tasks/{orchestration,collect,analyze,knowledge,trend,report,subscriptions}
-│   ├── scripts/               # init_db、seed_sources、seed_users、create_user、security_check、source_healthcheck、smoke_llm、smoke_analyst、eval_regression、eval_labels、calibrate_thresholds、perf_report、reindex_embeddings、run_mcp_server
-│   └── tests/                 # unit/（304 用例）、integration/（17 个 DB 集成用例）、fixtures/sources/（18 源解析样本）
-├── frontend/                  # Next.js 15 + React 19 + Ant Design 5 + ECharts + TanStack Query
+│   │   ├── main.py              # FastAPI 入口（/healthz、/readyz、/api/v1/*）
+│   │   ├── core/                # config / llm / embeddings / http / storage / observability / security / security_checks
+│   │   ├── api/v1/              # runs/articles/sources/reports/reviews/search/auth/subscriptions/entities/trends/knowledge + router(/meta)
+│   │   ├── db/                  # base.py（Vector(1024)）、models.py（27 表）、session.py
+│   │   ├── runtime/             # Agent Loop、工具白名单、预算与步数、上下文压缩、步骤审计
+│   │   ├── agents/              # orchestrator/collector/analyst/knowledge/trend/report/reviewer + registry + schemas
+│   │   ├── graph/               # plan → execute → human_review → finalize + checkpointer
+│   │   ├── collectors/          # adapters / html_extract / render / robots / ratelimit / service / external
+│   │   ├── mcp/                 # server.py（5 个只读工具）
+│   │   ├── pipeline/            # url、dedup（SimHash + 多 chunk）、chunking、tokenizer（jieba）、evidence（逐字校验）
+│   │   ├── prompts/             # analyst / knowledge / trend / report（含 report.interpret.v1）
+│   │   ├── services/            # search、scoring、heat、trends、topic_discovery、subscriptions、interpretation、recommendations、evaluation、perf、pricing、users、runs、alerts
+│   │   └── workers/             # celery_app（队列/Beat 12 项）+ tasks/{orchestration,collect,analyze,knowledge,trend,report,subscriptions}
+│   ├── scripts/                 # 运维/种子/健康检查/评估/安全脚本（对应规范中的根 scripts/）
+│   └── tests/                   # unit（304 用例）、integration（17 个 DB 集成用例）、fixtures/sources（18 源样本）（对应规范中的根 tests/）
+│
+├── frontend/                    # Next.js 15 + React 19 + Ant Design 5 + ECharts + TanStack Query
 │   └── src/
-│       ├── app/               # 首页、资讯流/详情、检索问答、报告、信源、运行、审核、趋势、知识库、图谱、实体详情、订阅、通知
-│       ├── components/        # AppShell（侧边导航）、Providers（TanStack Query）、PagePlaceholder
-│       └── lib/               # api.ts（客户端与类型）、nav.ts（页面与分期清单）
-└── deploy/
-    ├── docker-compose.yml     # postgres(pgvector)/redis/minio/minio-init/api/worker/beat/frontend(profile)
-    ├── docker-compose.prod.yml # 生产覆盖：PostgreSQL scram-sha-256 + 必填密码 + 带密码连接串
-    ├── Dockerfile.backend     # api / worker / beat 共用镜像
-    └── Dockerfile.frontend    # 前端镜像（node:20-alpine 多阶段构建）
+│       ├── app/                 # 16 条路由：/、/login、/articles、/articles/[id]、/qa、/reports、/reports/[id]、/sources、/runs、/reviews、/trends、/knowledge、/graph、/entities/[id]、/subscriptions、/notifications
+│       ├── components/          # AppShell、Providers、PagePlaceholder
+│       └── lib/                 # api.ts、auth.ts、nav.ts
+│
+├── deploy/                      # Docker Compose 与镜像
+│   ├── docker-compose.yml       # postgres(pgvector)/redis/minio/minio-init/api/worker-orchestration/worker-collect/beat/frontend(profile)
+│   ├── docker-compose.prod.yml  # 生产覆盖：PostgreSQL scram-sha-256 + 必填密码 + 带密码连接串
+│   ├── Dockerfile.backend       # api / worker / beat 共用镜像
+│   └── Dockerfile.frontend      # 前端镜像（node:20-alpine 多阶段构建）
+│
+└── .github/workflows/ci.yml     # CI：backend / backend-db / frontend / compose-config / llm-smoke(可选)
 ```
 
-根目录另含 `.env.example` 与 `.env.production.example`（生产模板，实际 `.env.production` 不入库）。
-
-尚未创建：`backend/tests/fixtures/sources/`（每信源验收样本，见 TD-17）。
+**旧路径兼容**：`DEVELOPMENT_PLAN.md`、`docs/PROGRESS.md`、`docs/IMPLEMENTATION-PLAN.md`、`docs/TECHNICAL-DEBT.md`、`docs/COMPLETION-REPORT.md`、`docs/REQUIREMENT_TRACEABILITY_MATRIX.md`、`docs/review-decisions.md`、`docs/DEPLOYMENT.md`、`docs/langfuse-trace-points.md` 已迁移，原路径保留跳转说明文件。
 
 ---
 
@@ -574,7 +637,8 @@ python scripts/security_check.py --database-url "postgresql+psycopg://airadar@lo
 
 ## 11. 开发规范
 
-1. **以计划为依据**：设计开发前阅读 [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md) 对应章节；排期与风险看 [docs/IMPLEMENTATION-PLAN.md](docs/IMPLEMENTATION-PLAN.md)；文档未定义事项先登记到 [docs/review-decisions.md](docs/review-decisions.md) 提交人工确认，不自行编造。
+1. **以计划为依据**：设计开发前阅读 `plans/`（[roadmap.md](plans/roadmap.md)、[current-phase.md](plans/current-phase.md)、[backlog.md](plans/backlog.md)）、[docs/requirements/](docs/requirements/overview.md) 与 [docs/architecture/](docs/architecture/overview.md)；开发计划基线归档于 [plans/archive/development-plan-v0.5.md](plans/archive/development-plan-v0.5.md)，排期与评审记录归档于 [plans/archive/implementation-plan-v1.5.md](plans/archive/implementation-plan-v1.5.md)；文档未定义事项先登记到 [docs/decisions/review-decisions.md](docs/decisions/review-decisions.md) 提交人工确认，不自行编造。
+   - 硬约束边界见根目录 [AGENTS.md](AGENTS.md) / [CLAUDE.md](CLAUDE.md)（两份保持同步）。
 2. **分层与职责**：API（`app/api/v1`）只做参数校验与序列化；业务逻辑放 `app/services`；Agent 只做单节点推理与工具调用；状态流转只在 LangGraph；数据访问统一走 `app/db/models.py`。
 3. **代码风格**：`ruff`（line-length 140、target py312、规则 E/F/I/UP/B）；新增依赖写入 `pyproject.toml` 对应 extra，不散落安装。
 4. **测试要求**：新增功能需配单元测试；涉及数据库/事务的放 `tests/integration`（`@pytest.mark.db`）。提交前执行：
@@ -595,9 +659,14 @@ python scripts/security_check.py --database-url "postgresql+psycopg://airadar@lo
    ```
 
 5. **评估与性能回归**：更换模型或提示词必须跑 `scripts/eval_regression.py`（六类任务，`--judge` 真实 LLM 判定、`--compare` 批次对比、`--label-source auto|human|baseline`），结果写 `eval_cases`/`eval_results`；标注来源 `label_source` 区分 `human`（人工金标）与 `baseline`（产出基线，不得对外宣称准确率），用 `scripts/eval_labels.py` 导出/导入/`--promote`；端到端延迟用 `scripts/perf_report.py`（P50/P95/P99、按日聚合、样本不足会标记 `insufficient_samples`）；去重/事件归并阈值用 `scripts/calibrate_thresholds.py` 扫描后人工确认再调整。
-6. **轨迹埋点**：以已审核的 [docs/langfuse-trace-points.md](docs/langfuse-trace-points.md)（T-01~T-24）为准；新增/调整埋点须先更新清单并重新提交人工审核。
-7. **文档增量维护**：每完成一项任务，更新 `docs/PROGRESS.md`、需求矩阵状态与「增量更新记录」，关闭/登记技术债到 `docs/TECHNICAL-DEBT.md`。
-8. **提交约定**：不提交 `.env`、密钥或快照数据（`.gitignore` 已排除）；后端改动后按 §7.7 重建镜像。
+6. **轨迹埋点**：以已审核的 [docs/architecture/module-design/observability-trace-points.md](docs/architecture/module-design/observability-trace-points.md)（T-01~T-24）为准；新增/调整埋点须先更新清单并重新提交人工审核。
+7. **文档增量维护**：每次改动按 [docs/development/git-workflow.md](docs/development/git-workflow.md) 的文档联动表同步：
+   - 增量变更登记到 `changes/active/NNN-slug/`（proposal / design / tasks / test-plan），完成后移入 `changes/completed/`；
+   - 模块/需求改动的技术设计与影响分析沉淀到 `docs/changes/`；
+   - 需求状态更新 [docs/requirements/traceability-matrix.md](docs/requirements/traceability-matrix.md)；计划/进度/技术债更新 `plans/current-phase.md` 与 `plans/backlog.md`；
+   - 架构层面改变才新增/修改 [docs/decisions/](docs/decisions/README.md) 的 ADR；
+   - 每次改造的回归项补充到 [docs/testing/regression.md](docs/testing/regression.md)。
+8. **提交约定**：不提交 `.env`、密钥或快照数据（`.gitignore` 已排除）；后端改动后按 §7.7 重建镜像；不修改测试或降低门禁来让 CI 通过。
 
 ---
 
@@ -629,16 +698,27 @@ python scripts/security_check.py --database-url "postgresql+psycopg://airadar@lo
 
 | 文档 | 说明 |
 |---|---|
-| [CLAUDE.md](CLAUDE.md) | 项目上游依据：背景、核心功能、技术栈、约束、架构、数据模型、信源策略、设计决策 |
-| [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md) | 开发计划基线：模块、数据层、Agent 设计、评分与热度公式、API、调度、认证、前端、评估、测试、部署 |
-| [docs/PROGRESS.md](docs/PROGRESS.md) | 开发进度：阶段状态、里程碑、实测记录、测试门禁与下一步 |
-| [docs/IMPLEMENTATION-PLAN.md](docs/IMPLEMENTATION-PLAN.md) | 里程碑与排期、风险与应对、待人工审核清单（Q1~Q20）、各期期终评审 |
-| [docs/REQUIREMENT_TRACEABILITY_MATRIX.md](docs/REQUIREMENT_TRACEABILITY_MATRIX.md) | 需求追踪矩阵：需求 ID → 设计条款 → 代码/测试产物 → 状态 |
-| [docs/TECHNICAL-DEBT.md](docs/TECHNICAL-DEBT.md) | 技术债：未实现功能、已知缺陷、风险跟踪与补全计划 |
-| [docs/COMPLETION-REPORT.md](docs/COMPLETION-REPORT.md) | 项目完成度报告（交付汇总、验收证据与剩余项） |
-| [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | 部署与运维手册：环境、配置、首次部署、调度、监控、备份、故障排查、升级、MCP 接入 |
-| [docs/review-decisions.md](docs/review-decisions.md) | 人工评审决议 Q1~Q20 |
-| [docs/langfuse-trace-points.md](docs/langfuse-trace-points.md) | Langfuse 轨迹埋点规范 T-01~T-24 |
+| [AGENTS.md](AGENTS.md) / [CLAUDE.md](CLAUDE.md) | 开发约束边界：上游硬约束、目录/文档职责、代码分层、强制流程、禁止事项、验证命令、文档路由 |
+| [docs/README.md](docs/README.md) | 技术文档中心地图 |
+| [plans/roadmap.md](plans/roadmap.md) | 项目路线图与阶段总览 |
+| [plans/current-phase.md](plans/current-phase.md) | 当前阶段状态、已达成基线、下一步与已知限制 |
+| [plans/backlog.md](plans/backlog.md) | 技术债：未实现功能、已知缺陷、风险跟踪与补全计划 |
+| [plans/active/phase-04-release-readiness.md](plans/active/phase-04-release-readiness.md) | 当前进行中的阶段 4 上线准备计划 |
+| [plans/archive/development-plan-v0.5.md](plans/archive/development-plan-v0.5.md) | 开发计划基线（归档）：模块、数据层、Agent 设计、评分与热度、API、调度、评估、部署 |
+| [plans/archive/implementation-plan-v1.5.md](plans/archive/implementation-plan-v1.5.md) | 里程碑排期、风险、待人工审核清单（Q1~Q20）、各期期终评审（归档） |
+| [plans/archive/progress-2026-12-17.md](plans/archive/progress-2026-12-17.md) | 历史开发进度与实测记录（归档） |
+| [docs/requirements/overview.md](docs/requirements/overview.md) | 项目整体需求（版本需求见 v1.0/v2.0/v3.0，功能拆分见 features/） |
+| [docs/requirements/traceability-matrix.md](docs/requirements/traceability-matrix.md) | 需求追踪矩阵：需求 ID → 计划出处 → 实现 → 验证 → 状态 |
+| [docs/architecture/project-structure.md](docs/architecture/project-structure.md) | 完整目录树及目录职责、规范与现状映射 |
+| [docs/architecture/module-design/](docs/architecture/module-design/agent-loop.md) | 各模块详细设计（Agent Loop、工具、上下文、记忆、编排、采集、分析、知识、趋势、报告审核、检索问答、数据层、异步任务、认证、MCP、埋点） |
+| [docs/api/overview.md](docs/api/overview.md) | API 约定与按领域接口文档 |
+| [docs/database/overview.md](docs/database/overview.md) | 数据模型总览、表字典、迁移与向量维度约束 |
+| [docs/development/](docs/development/coding-standards.md) | 编码规范、Git 工作流、测试指南、Agent 开发规范、部署运维 |
+| [docs/testing/](docs/testing/test-strategy.md) | 测试策略、回归测试清单、用例与评估说明 |
+| [docs/decisions/README.md](docs/decisions/README.md) | 架构决策记录 ADR-001~013 与评审决议 Q1~Q20 |
+| [docs/changes/README.md](docs/changes/README.md) | 模块/需求改动设计与技术影响分析 |
+| [changes/README.md](changes/README.md) | 增量开发与变更管理规范（active / completed / archive） |
+| [CHANGELOG.md](CHANGELOG.md) | 版本级变更日志 |
 | [schema.sql](schema.sql) | 建表脚本（27 表，含 S1~S10 增补） |
 | [sources.md](sources.md) | 信源清单与分级、抓取合规约定 |
 
@@ -647,3 +727,49 @@ python scripts/security_check.py --database-url "postgresql+psycopg://airadar@lo
 - 抓取遵守 robots.txt、按域名限速、使用明确 User-Agent；连续失败的信源自动停用并告警。
 - 默认只存储摘要与元数据（`sources.store_full_text=false`），原文快照仅内部使用，对外展示附原文链接。
 - 不接入 X（Twitter）、微信公众号与付费墙正文。
+
+---
+
+## 13. 文档体系与结构规范
+
+本项目采用「需求 → 架构 → 接口 → 数据库 → 开发 → 测试 → 决策 → 变更」的分层文档结构，过程性计划/变更与长期技术知识分离。完整规则见 [docs/architecture/project-structure.md](docs/architecture/project-structure.md) 与 [docs/decisions/ADR-013-doc-governance.md](docs/decisions/ADR-013-doc-governance.md)。
+
+### 13.1 各目录职责
+
+| 位置 | 用途 | 何时更新 |
+|---|---|---|
+| `docs/requirements/` | **版本内容更迭**：overview + v1.0/v2.0/v3.0 + `features/` 功能拆分 + `traceability-matrix.md` 需求追踪矩阵 | 需求新增、变更、状态变化 |
+| `docs/architecture/` | 系统架构、前后端架构、项目结构、`module-design/` 模块详细设计 | 架构或模块边界变化 |
+| `docs/api/` | API 约定与 `interfaces/` 分领域接口文档 | 接口新增/修改/废弃 |
+| `docs/database/` | 数据总览、表字典、迁移规范 | schema / 迁移 / 向量维度变化 |
+| `docs/development/` | 编码规范、Git 工作流、测试指南、Agent 开发规范、部署运维 | 工程规范/部署方式变化 |
+| `docs/testing/` | **每次改造的回归测试清单**、测试策略、`test-cases/` 用例与评估说明 | 每次改造补回归项；测试体系变化 |
+| `docs/decisions/` | **架构决策记录 ADR** + 人工评审决议（Q1~Q20） | **只有架构层面改变才新增/修改 ADR**；普通功能改动写 `docs/changes/` |
+| `docs/changes/` | **改变某一模块或更改需求的设计与技术影响分析**（长期沉淀 md） | 每次模块级/需求级改造 |
+| `plans/` | **项目开发计划**：roadmap、current-phase、active、archive、backlog（技术债） | 计划、进度、技术债变化 |
+| `changes/` | **增量开发与变更记录**：active / completed / archive，每个变更 `NNN-slug/{proposal,design,tasks,test-plan}.md` | 每次增量开发与变更 |
+| 根 `AGENTS.md`、`CLAUDE.md` | **开发约束边界**：上游硬约束、职责边界、强制流程、禁止事项、验证命令、文档路由（两份同步） | 约束变化时 |
+| 根 `README.md` | 项目入口与本结构规范统一说明 | 结构/入口变化时 |
+| 根 `CHANGELOG.md` | 版本级变更日志 | 版本/重要交付 |
+
+### 13.2 变更落地流程（强制）
+
+1. 阅读 `plans/`、`docs/requirements/`、`docs/architecture/` 与根 `AGENTS.md`/`CLAUDE.md` 的约束边界。
+2. 在 `changes/active/NNN-slug/` 新建 proposal、design、tasks、test-plan（编号递增，不复用）。
+3. 实现；按 `docs/testing/regression.md` 执行回归；新增测试与信源样本。
+4. 架构层面改变 → 新增 `docs/decisions/ADR-NNN-*.md`；模块/需求改动 → 在 `docs/changes/` 沉淀影响分析与验证证据；需求变更 → 更新 `docs/requirements/` 与追踪矩阵。
+5. 更新 `plans/current-phase.md`、`plans/backlog.md`、`CHANGELOG.md`；完成后将变更目录移入 `changes/completed/`（废弃移入 `changes/archive/`）。
+6. 只改 `AGENTS.md` 或 `CLAUDE.md` 其中一份视为无效变更。
+
+### 13.3 关键文档一键直达
+
+- 约束边界：[AGENTS.md](AGENTS.md) / [CLAUDE.md](CLAUDE.md)
+- 当前状态与下一步：[plans/current-phase.md](plans/current-phase.md)
+- 技术债：[plans/backlog.md](plans/backlog.md)
+- 需求追踪：[docs/requirements/traceability-matrix.md](docs/requirements/traceability-matrix.md)
+- 模块设计：[docs/architecture/module-design/agent-loop.md](docs/architecture/module-design/agent-loop.md)（同目录其他模块）
+- API：[docs/api/overview.md](docs/api/overview.md)
+- 数据库：[docs/database/schema.md](docs/database/schema.md)
+- 回归清单：[docs/testing/regression.md](docs/testing/regression.md)
+- ADR 索引：[docs/decisions/README.md](docs/decisions/README.md)
+- 变更规范：[changes/README.md](changes/README.md) / [docs/changes/README.md](docs/changes/README.md)
