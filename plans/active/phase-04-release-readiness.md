@@ -17,7 +17,7 @@
 | 2 | 配置仓库 `LLM_*` Secrets，手动触发 `llm-smoke` | P1 | 可选 job success 记录到 CI 文档 | 待开始 |
 | 3 | 真实转载/同事件样本阈值校准 | P1 | `calibrate_thresholds.py` 输出扫描结果，人工确认后调整 `L4_DUPLICATE_THRESHOLD` / 事件阈值并更新版本/文档 | 待开始 |
 | 4 | 快照清理任务（TD-D11） | P1 | 按 `S3_SNAPSHOT_RETENTION_DAYS=180` 清理对象存储快照；dry-run + 测试 | ✅ 2026-12-20（009） |
-| 5 | 生产部署演练 | P1 | `.env.production` 配置 → `security_check.py` 无 error → prod compose 启动 → `readyz` ok → `seed_users.py --random` → 冒烟 | 待开始 |
+| 5 | 生产部署演练 | P1 | `.env.production` 配置 → `security_check.py` 无 error → prod compose 启动 → `readyz` ok → `seed_users.py --random` → 冒烟 | ✅ 2026-12-20（隔离项目 `ai-radar-prod-rehearsal`：生产覆盖启动、readyz 200/security 0 error、迁移 `0004_reddit_comments`、RBAC 401/403、强密码账号、备份恢复 28 表/2 用户；演练后已清理） |
 | 6 | 持续运行性能样本（NFR-PERF-01） | P1 | `perf_report.py` 样本 ≥100 条后给出 P95 是否 ≤15 分钟的结论 | 进行中（待积累） |
 | 7 | 前端容器镜像实测构建 | P1 | `docker compose --profile frontend build` 成功并记录 | ✅ 2026-12-20（镜像 `ai-radar-frontend:latest` 构建成功，容器启动 HTTP 200） |
 | 8 | 订阅命中触发定向 `knowledge.reconcile`（TD-D24） | P2 | 订阅目标重大变化后知识条目更新并有测试 | ✅ 2026-12-20（010） |

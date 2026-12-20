@@ -30,7 +30,7 @@
 - 报告与审核：日报/周报/单条解读、重点推荐、编号引用、Reviewer（citation/dedup/fact）、人工审核发布。
 - 订阅与通知：四类目标、分数与频率闸门、站内/邮件/Webhook（HMAC + 重试）。
 - 平台：LangGraph 编排+检查点、Runtime Loop、Celery Beat 13 项、MCP 只读 5 工具、前端 16 路由、部署运维手册；前端容器镜像 `ai-radar-frontend:latest` 已实测构建（2026-12-20）。
-- 阶段 4（2026-12-20）：快照保留期清理（TD-D11：维护任务每日 04:00 + CLI dry-run/执行）；订阅命中触发定向知识复核（TD-D24：`knowledge.reconcile_targets` + 定向 reconcile）；第四批 7 信源（健康 7/7 ok + fixtures）；外部信号扩展 HF/Reddit（迁移 `0004_reddit_comments`）；知识冲突向量召回 + LLM 判定；专题报告 + LLM 编辑摘要。
+- 阶段 4（2026-12-20）：生产部署演练通过（隔离项目 `ai-radar-prod-rehearsal`：生产覆盖 compose + scram-sha-256 启动、`/readyz` 200 且 security errors=0、迁移 `0004_reddit_comments`、强密码账号与 RBAC 401/403、备份恢复 28 表/2 用户）；快照保留期清理（TD-D11：维护任务每日 04:00 + CLI dry-run/执行）；订阅命中触发定向知识复核（TD-D24：`knowledge.reconcile_targets` + 定向 reconcile）；第四批 7 信源（健康 7/7 ok + fixtures）；外部信号扩展 HF/Reddit（迁移 `0004_reddit_comments`）；知识冲突向量召回 + LLM 判定；专题报告 + LLM 编辑摘要。
 
 ## 4. 进行中 / 下一步
 
@@ -39,7 +39,6 @@
 | P1 | 人工金标复核（TD-10 余项） | 用 `scripts/eval_labels.py` 导出工作表 → 人工复核 → `--promote`；达标后 CI 门禁切 `--label-source human` |
 | P1 | 真实模型冒烟 | 在 GitHub Secrets 配置 `LLM_*` 后手动触发 `llm-smoke` |
 | P1 | 阈值校准结论 | 在真实转载/同事件样本运行 `calibrate_thresholds.py`，人工确认后再改默认值 |
-| P1 | 生产部署演练 | 生产 compose + 安全自检 + 随机账号 + 备份恢复 |
 | P1 | 性能统计补样本（NFR-PERF-01） | 持续调度积累 ≥100 条样本后评估 P95 目标 |
 | P2 | 更多信源接入（TD-14 余项） | 继续按批健康检查 + fixtures；VentureBeat AI 因 429 暂缓重试 |
 | P2 | 其余外部信号与日报/周报 LLM 编辑视角 | `arxiv_citations` 等未实现；专题报告已完成，日报/周报保持确定性模板 |
