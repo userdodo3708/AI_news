@@ -21,7 +21,7 @@ LLM 生成摘要、解读、趋势结论与知识条目时可能脱离原文；�
 
 ## 影响
 
-- 冲突召回目前依赖「同实体+同主题+同标题」，表述差异大的冲突可能漏判（TD-D23）。
+- 冲突召回已扩展为「精确同标题 + 同实体/主题 active 条目向量相似召回（≥0.82）+ LLM 判定」（TD-D23 于 2026-12-20 关闭，见 [docs/changes/014-knowledge-conflict-recall.md](../changes/014-knowledge-conflict-recall.md)）；跨语言与真实数据阈值仍待评估。
 - Reviewer 规则 + LLM 事实核查 + 人工抽检三层校验并存；人工结论写 `reviews` 并回写 Langfuse score。
 
 ## 验证

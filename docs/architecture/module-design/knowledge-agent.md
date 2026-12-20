@@ -44,9 +44,17 @@
 - 行为：`_target_articles` 优先显式 `article_ids`，否则取目标实体/主题关联的近期高分已分析文章（上限 20）→ `_ingest_batch`（事件/主题/知识/冲突/实体归一幂等）→ 范围内过期置 `outdated`（范围为空时不误伤）→ 实体归一 → 审计步骤 `reconcile_targets`。重复执行不重复创建知识条目。
 - 未新增 Langfuse 埋点位置（遵守 NFR-OBS-02），沿用运行根 trace 与 `agent_steps`。
 
+## 5.2 知识冲突向量召回（TD-D23）
+
+- 触发：`_write_knowledge` 精确同标题条目不存在、且文章分数 ≥ `knowledge_min_score`（75）时。
+- 召回：查询同 `kind`、`status=active`、同实体或同主题的条目（无实体/主题时取最近 active 条目，上限 `knowledge_conflict_candidate_limit=30`）；对 `"{title}\n{content}"` 计算 Embedding 余弦相似度，过滤 ≥ `knowledge_conflict_similarity=0.82` 并取 Top-`knowledge_conflict_max_candidates=3`。
+- 判定：逐个调用中档模型 `_judge_conflict`（`knowledge.v2` 提示词）；判为 `contradict=true` 时新建条目 `status=disputed`，候选条目同样置 `disputed`，写 `agent_steps(tool_name=conflict_recall)` 审计；不矛盾/Embedding 不可用/LLM 不可用时保守不标记冲突（原逻辑继续创建独立 active 条目）。
+- 人工复核：沿用 `POST /api/v1/reviews`（`target_type=knowledge_item`）。
+- 配置：`KNOWLEDGE_CONFLICT_RECALL_ENABLED`、`KNOWLEDGE_CONFLICT_SIMILARITY`、`KNOWLEDGE_CONFLICT_MAX_CANDIDATES`、`KNOWLEDGE_CONFLICT_CANDIDATE_LIMIT`。
+
 ## 6. 幂等与测试
 
 - 事件：文章已有 `event_id` 则跳过；知识：按 `(article, event, title)` 查找已有条目。
 - 单元：`test_knowledge_utils.py`、`test_topic_discovery.py`、`test_calibration.py`。
-- 集成：`test_phase2_db.py`、`test_quality_baseline_db.py`、`test_reconcile_targets_db.py`（定向复核）、`test_phase3_db.py`（订阅触发回调）。
+- 集成：`test_phase2_db.py`、`test_quality_baseline_db.py`、`test_reconcile_targets_db.py`（定向复核）、`test_phase3_db.py`（订阅触发回调）、`test_knowledge_conflict_db.py`（冲突向量召回）。
 - 阈值校准：`scripts/calibrate_thresholds.py`（L4/事件阈值扫描，样本不足给 warning；调整默认值前须人工确认）。

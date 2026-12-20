@@ -154,6 +154,18 @@ cd backend
 .venv/Scripts/python.exe scripts/cleanup_snapshots.py --limit 500 --database-url "postgresql+psycopg://airadar@localhost:5432/airadar"
 ```
 
+新信源分批接入（以第四批 7 源为例）：
+
+```bash
+cd backend
+python scripts/source_healthcheck.py --include-batch2 \
+  --only google_research_blog,microsoft_research_blog,qwen_blog,the_verge_ai,mit_tech_review_ai,latent_space,lilianweng_blog \
+  --output ../docs/source-health-report-batch2.json
+DATABASE_URL="postgresql+psycopg://airadar@localhost:5432/airadar" \
+  python scripts/seed_sources.py --include-batch2 --update-existing \
+  --enable-from-report ../docs/source-health-report-batch2.json
+```
+
 查看调度：`docker exec ai-radar-beat-1 python -c "from app.workers.celery_app import celery_app; print(sorted(celery_app.conf.beat_schedule))"`
 
 运行追踪：`GET /api/v1/runs?limit=20`、`GET /api/v1/runs/{id}/steps`、SSE `GET /api/v1/runs/{id}/stream`。

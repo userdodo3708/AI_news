@@ -2,7 +2,7 @@
 
 > 规则：每个启用信源至少一份最小样本，站点改版时先更新样本再改解析器。测试入口：`backend/tests/unit/test_source_fixtures.py`（TD-17/TD-D07 关闭项）。
 
-## 样本清单（18 个）
+## 样本清单（25 个）
 
 | 信源 | 文件 | 格式/覆盖点 |
 |---|---|---|
@@ -24,6 +24,13 @@
 | EU AI Act | `eu_ai_act.html` | 政策源 HTML |
 | NIST AI | `nist_ai.html` | 政策源 HTML |
 | 国家网信办 | `cac_gov_cn.html`、`cac_gov_cn_index2.html` | 政策源 HTML、GBK 编码、分页 |
+| Google Research Blog | `google_research_blog.xml` | 第四批 RSS/Atom |
+| Microsoft Research Blog | `microsoft_research_blog.xml` | 第四批 RSS/Atom |
+| Qwen Blog | `qwen_blog.xml` | 第四批 RSS/Atom |
+| The Verge AI | `the_verge_ai.xml` | 第四批 RSS/Atom |
+| MIT Technology Review AI | `mit_tech_review_ai.xml` | 第四批 RSS/Atom |
+| Latent Space | `latent_space.xml` | 第四批 RSS/Atom |
+| Lil'Log | `lilianweng_blog.xml` | 第四批 RSS/Atom |
 
 ## 覆盖点
 

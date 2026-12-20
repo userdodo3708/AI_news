@@ -2,7 +2,7 @@
 
 from datetime import date
 
-from app.agents.report import ReportArticle, _rewrite_article_refs, render_report
+from app.agents.report import ReportArticle, _rewrite_article_refs, render_report, resolve_period
 from app.agents.reviewer import report_fact_sentences
 
 
@@ -58,3 +58,31 @@ def test_report_fact_sentences_only_cited_long_sentences():
     assert len(sentences) == 1
     assert sentences[0]["refs"] == [1]
     assert report_fact_sentences("没有引用[1]。" * 5, max_sentences=2) == []
+
+
+def test_topic_report_renders_timeline_comparison_and_editorial():
+    items = [_item(2, "Second Report", score=78.0, tier=2), _item(1, "First Report", score=90.0, tier=1)]
+    items[0] = ReportArticle(**{**items[0].__dict__, "published_at": date(2026, 12, 14), "summary": "后续进展摘要"})
+    items[1] = ReportArticle(**{**items[1].__dict__, "published_at": date(2026, 12, 10), "summary": "首发摘要"})
+    title, content, cited = render_report(
+        "topic",
+        date(2026, 12, 7),
+        date(2026, 12, 20),
+        items,
+        focus="AI Agent 记忆",
+        editorial="编辑摘要：事件持续升温[1]，后续进展值得关注[2]。",
+    )
+    assert title.startswith("AI Radar 专题报告｜AI Agent 记忆")
+    assert "## 编辑摘要" in content and "事件持续升温[1]" in content
+    assert "## 时间线" in content
+    # 时间线按发布日期升序：First(12-10) 在 Second(12-14) 之前
+    assert content.index("**2026-12-10**") < content.index("**2026-12-14**")
+    assert "## 对比与观察" in content and "| [1] |" in content and "| [2] |" in content
+    assert "## 引用列表" in content and len(cited) == 2
+
+
+def test_topic_report_empty_and_resolve_period_default():
+    title, content, cited = render_report("topic", date(2026, 12, 1), date(2026, 12, 14), [], focus="空专题")
+    assert title.startswith("AI Radar 专题报告｜空专题") and "没有达到分数阈值" in content and cited == []
+    start, end = resolve_period("topic", {}, "Asia/Shanghai")
+    assert (end - start).days == 13

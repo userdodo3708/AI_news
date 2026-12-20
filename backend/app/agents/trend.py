@@ -343,7 +343,9 @@ class TrendAgent:
         total = 0
         for article_id in acc.article_ids:
             for captured_day, signal_type, value in signals.get(article_id, []):
-                if signal_type in ("hn_points", "hn_comments") and day - timedelta(days=7) <= captured_day <= day:
+                if signal_type in (
+                    "hn_points", "hn_comments", "reddit_score", "reddit_comments", "hf_likes"
+                ) and day - timedelta(days=7) <= captured_day <= day:
                     total += value
         return total
 

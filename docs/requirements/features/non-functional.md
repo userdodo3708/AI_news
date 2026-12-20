@@ -42,9 +42,9 @@
 | NFR-SEC-01 | 认证、多用户与 RBAC | ✅ | JWT access/refresh + Argon2id + admin/editor/viewer |
 | NFR-SEC-02 | 密钥环境变量注入、不入库 | ✅ | `.env` 不入库；生产启动安全检查与 `security_check.py` |
 | NFR-DEP-01 | Docker Compose 部署 | 🟡 | 默认/生产 compose 与 backend 镜像可用；前端容器镜像未实测构建 |
-| NFR-REL-01 | 信源验证脚本与结构变化告警 | 🟡 | `source_healthcheck.py` 结构指纹/`structure_changed`、18 源 fixtures；定时告警调度未接 Beat |
+| NFR-REL-01 | 信源验证脚本与结构变化告警 | 🟡 | `source_healthcheck.py` 结构指纹/`structure_changed`、25 源 fixtures；第四批 7 源健康检查 7/7 ok（`docs/source-health-report-batch2.json`）；定时告警调度未接 Beat |
 | NFR-PERF-01 | P95 端到端延迟 ≤ 15 分钟 | 🟡 | `perf_report.py` 可算 P50/P95/P99；当前样本不足 100 条 |
-| NFR-TEST-01 | 信源解析单测、流水线集成、Agent 端到端回归 | ✅ | 333 passed（310 单元 + 23 DB）；真实模型 E2E 手工触发 |
+| NFR-TEST-01 | 信源解析单测、流水线集成、Agent 端到端回归 | ✅ | 350 passed（322 单元 + 28 DB）；真实模型 E2E 手工触发 |
 
 ## 4. 数据层（DATA-01~04）
 

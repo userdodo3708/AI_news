@@ -35,3 +35,7 @@
 | [009-docs-structure-normalization.md](009-docs-structure-normalization.md) | 文档结构规范化（docs/plans/changes 分层治理） |
 | [010-snapshot-retention-cleanup.md](010-snapshot-retention-cleanup.md) | 快照保留期清理（TD-D11）：对象删除、维护任务/脚本、dry-run 与审计 |
 | [011-subscription-targeted-reconcile.md](011-subscription-targeted-reconcile.md) | 订阅命中触发定向知识复核（TD-D24）：目标传递、任务注入与定向 reconcile |
+| [012-more-sources-batch2.md](012-more-sources-batch2.md) | 第四批 7 个扩展信源（TD-14 余项）：健康检查、fixtures、seed |
+| [013-external-signals-expansion.md](013-external-signals-expansion.md) | 外部信号扩展 HF/Reddit（TD-D22）与 `0004_reddit_comments` |
+| [014-knowledge-conflict-recall.md](014-knowledge-conflict-recall.md) | 知识冲突向量召回与 LLM 判定（TD-D23） |
+| [015-topic-report.md](015-topic-report.md) | 专题报告模板与 LLM 编辑摘要（TD-04） |

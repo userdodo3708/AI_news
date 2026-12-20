@@ -338,3 +338,43 @@ def test_capture_external_signals_github_and_hn(phase2_env):
         second = capture_external_signals(db, settings, limit=10, client=client)
         client.close()
         assert second["skipped_recent"] >= 1
+
+
+def test_capture_external_signals_huggingface_and_reddit(phase2_env):
+    settings = _settings()
+    with SessionLocal() as db:
+        hf_article = db.get(Article, phase2_env.high_id)
+        hf_article.url = "https://huggingface.co/example-org/agent-model"
+        reddit_article = db.get(Article, phase2_env.main_id)
+        reddit_article.url = "https://www.reddit.com/r/LocalLLaMA/comments/abc123/agent_model/"
+        db.commit()
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            if "huggingface.co/api/models/" in str(request.url):
+                return httpx.Response(200, json={"likes": 234, "downloads": 5678})
+            if "reddit.com/r/LocalLLaMA/comments/abc123.json" in str(request.url):
+                return httpx.Response(
+                    200,
+                    json=[{"data": {"children": [{"data": {"score": 456, "num_comments": 78}}]}}],
+                )
+            return httpx.Response(404, json={})
+
+        client = httpx.Client(transport=httpx.MockTransport(handler))
+        result = capture_external_signals(db, settings, limit=10, client=client)
+        client.close()
+
+        assert result["hf_captured"] >= 1
+        assert result["reddit_captured"] >= 1
+        signals = db.scalars(
+            select(ExternalSignal).where(
+                ExternalSignal.article_id.in_([phase2_env.high_id, phase2_env.main_id])
+            )
+        ).all()
+        by_type = {signal.signal_type: int(signal.value) for signal in signals}
+        assert by_type.get("hf_likes") == 234 and by_type.get("hf_downloads") == 5678
+        assert by_type.get("reddit_score") == 456 and by_type.get("reddit_comments") == 78
+
+        client = httpx.Client(transport=httpx.MockTransport(handler))
+        second = capture_external_signals(db, settings, limit=10, client=client)
+        client.close()
+        assert second["skipped_recent"] >= 2

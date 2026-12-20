@@ -64,6 +64,13 @@ RSS_CASES = [
     ("openai_news.xml", "https://openai.com/news/rss.xml", 2, "Introducing new agent tooling"),
     ("deepmind_blog.xml", "https://deepmind.google/blog/rss.xml", 2, "Towards more capable"),
     ("hf_blog.xml", "https://huggingface.co/blog/feed.xml", 2, "Fine-tuning small models"),
+    ("google_research_blog.xml", "https://research.google/blog/rss/", 2, "Scaling agents with grounded retrieval"),
+    ("microsoft_research_blog.xml", "https://www.microsoft.com/en-us/research/feed/", 2, "Advancing small language models"),
+    ("qwen_blog.xml", "https://qwenlm.github.io/blog/index.xml", 2, "Qwen3 Agent Release"),
+    ("the_verge_ai.xml", "https://www.theverge.com/rss/index.xml", 2, "AI startup launches agent platform"),
+    ("mit_tech_review_ai.xml", "https://www.technologyreview.com/topic/artificial-intelligence/feed", 2, "The state of AI agents"),
+    ("latent_space.xml", "https://latent.space/feeds/all.xml", 2, "Agent infrastructure deep dive"),
+    ("lilianweng_blog.xml", "https://lilianweng.github.io/index.xml", 2, "Why We Think"),
 ]
 
 

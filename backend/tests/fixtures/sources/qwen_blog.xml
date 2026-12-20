@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Qwen Blog</title>
+  <link href="https://qwenlm.github.io/blog/"/>
+  <updated>2026-12-16T08:00:00+00:00</updated>
+  <entry>
+    <title>Qwen3 Agent Release</title>
+    <link href="https://qwenlm.github.io/blog/qwen3-agent/"/>
+    <updated>2026-12-16T08:00:00+00:00</updated>
+    <content type="html">&lt;p&gt;Open weights and tool calling improvements for agentic tasks.&lt;/p&gt;</content>
+  </entry>
+  <entry>
+    <title>Qwen3 Technical Report</title>
+    <link href="https://qwenlm.github.io/blog/qwen3-technical-report/"/>
+    <updated>2026-12-10T08:00:00+00:00</updated>
+    <content type="html">&lt;p&gt;Architecture, training data and benchmark results.&lt;/p&gt;</content>
+  </entry>
+</feed>

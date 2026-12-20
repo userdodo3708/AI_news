@@ -33,7 +33,7 @@ from app.collectors.render import RenderUnavailable, render_html
 logger = logging.getLogger(__name__)
 
 FEED_TYPES = ("application/rss+xml", "application/atom+xml", "application/rdf+xml")
-FEED_SUFFIXES = ("feed", "feed.xml", "rss", "rss.xml")
+FEED_SUFFIXES = ("feed", "feed.xml", "rss", "rss.xml", "rss/", "feed/", "index.xml", "atom.xml")
 
 
 class AdapterError(RuntimeError):

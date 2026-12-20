@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Lil'Log</title>
+  <link href="https://lilianweng.github.io/"/>
+  <updated>2026-12-15T08:00:00+00:00</updated>
+  <entry>
+    <title>Why We Think</title>
+    <link href="https://lilianweng.github.io/posts/2026-12-15-why-we-think/"/>
+    <updated>2026-12-15T08:00:00+00:00</updated>
+    <content type="html">&lt;p&gt;A survey of reasoning and test-time compute methods.&lt;/p&gt;</content>
+  </entry>
+  <entry>
+    <title>Extrinsic Hallucinations in LLMs</title>
+    <link href="https://lilianweng.github.io/posts/2026-12-01-hallucinations/"/>
+    <updated>2026-12-01T08:00:00+00:00</updated>
+    <content type="html">&lt;p&gt;Causes, detection and mitigation of hallucinations.&lt;/p&gt;</content>
+  </entry>
+</feed>

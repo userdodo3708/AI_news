@@ -36,9 +36,10 @@ def report_to_dict(report: Report, *, citations: list[dict[str, Any]] | None = N
 
 
 class ReportCreate(BaseModel):
-    report_type: Literal["daily", "weekly"] = "daily"
+    report_type: Literal["daily", "weekly", "topic"] = "daily"
     period_start: date | None = None
     period_end: date | None = None
+    topic_id: int | None = Field(default=None, ge=1)
     focus: str | None = Field(default=None, max_length=500)
 
 
@@ -102,9 +103,16 @@ def create_report(
     user: User = Depends(require_editor),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    goal = f"生成{'周报' if body.report_type == 'weekly' else '每日简报'}"
-    if body.focus:
-        goal = f"{goal}：{body.focus}"
+    if body.report_type == "topic":
+        goal = "生成专题报告"
+        if body.topic_id:
+            goal = f"{goal} topic_id={body.topic_id}"
+        if body.focus:
+            goal = f"{goal}：{body.focus}"
+    else:
+        goal = f"生成{'周报' if body.report_type == 'weekly' else '每日简报'}"
+        if body.focus:
+            goal = f"{goal}：{body.focus}"
     run = create_run(db, goal=goal, trigger_type="user", user_id=int(user.id))
     queued = submit_run(run.id)
     return {"run_id": run.id, "status": run.status, "enqueued": queued, "goal": goal}

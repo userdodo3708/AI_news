@@ -165,6 +165,11 @@ class Settings(BaseSettings):
     event_active_window_days: int = 7  # 只与最近 N 天活跃事件比较
     knowledge_min_score: float = 75.0  # ≥ 该分数才做知识沉淀
     knowledge_max_items_per_article: int = 1
+    # 知识冲突向量召回（TD-D23）：同实体/主题 active 条目中按标题+内容向量相似召回候选，再由 LLM 判定是否矛盾
+    knowledge_conflict_recall_enabled: bool = True
+    knowledge_conflict_similarity: float = 0.82
+    knowledge_conflict_max_candidates: int = 3
+    knowledge_conflict_candidate_limit: int = 30
     topic_max_tags_per_article: int = 5
     # 实体归一（TD-D03）：向量相似候选 + LLM 确认；LLM 不可用时仅接受 ≥ auto 阈值的高置信合并
     entity_merge_similarity: float = 0.92

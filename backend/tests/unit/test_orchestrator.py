@@ -12,6 +12,8 @@ from app.agents.orchestrator import (
     detect_intent,
     extract_collect_params,
     extract_reconcile_params,
+    extract_report_params,
+    report_type_from_goal,
 )
 from app.agents.schemas import OrchestratorOutput, Plan, PlanNode
 from app.core.config import Settings
@@ -202,3 +204,19 @@ def test_reconcile_goal_dedupes_caps_and_drops_invalid_ids():
     many = build_reconcile_goal(list(range(1, 40)), [], [])
     parsed = extract_reconcile_params(many)
     assert len(parsed["article_ids"]) == 20 and parsed["article_ids"][0] == 1
+
+
+def test_topic_report_goal_and_params():
+    assert report_type_from_goal("生成专题报告：AI Agent 记忆") == "topic"
+    assert report_type_from_goal("生成每日简报") == "daily"
+    goal = "生成专题报告 topic_id=5：Agent 记忆 方向"
+    assert detect_intent(goal) == "report"
+    assert extract_report_params(goal) == {"topic_id": 5, "focus": "Agent 记忆 方向"}
+    out = build_plan("report", goal, Settings(_env_file=None))
+    params = out.plan.nodes[0].params
+    assert out.plan.nodes[0].action == "generate_report"
+    assert params["report_type"] == "topic" and params["topic_id"] == 5
+    assert params["focus"] == "Agent 记忆 方向"
+    # 非专题报告不携带 topic_id
+    daily = build_plan("report", "生成每日简报 topic_id=9", Settings(_env_file=None))
+    assert "topic_id" not in daily.plan.nodes[0].params

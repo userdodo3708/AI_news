@@ -31,7 +31,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
-from seed_sources import MVP_SOURCES, POLICY_SOURCES  # noqa: E402
+from seed_sources import BATCH2_SOURCES, MVP_SOURCES, POLICY_SOURCES  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_OUTPUT = ROOT / "docs" / "source-health-report.json"
@@ -149,7 +149,7 @@ def _discover_feed(client: httpx.Client, homepage_url: str, html_text: str) -> s
     for href in parser.links:
         return urljoin(homepage_url, href)
     # 常见路径兜底：/feed、/rss、/feed.xml（仅作为候选，仍需解析验证）
-    for suffix in ("feed", "feed.xml", "rss", "rss.xml"):
+    for suffix in ("feed", "feed.xml", "rss", "rss.xml", "rss/", "feed/", "index.xml", "atom.xml"):
         candidate = urljoin(homepage_url.rstrip("/") + "/", suffix)
         try:
             resp = client.get(candidate)
@@ -492,10 +492,19 @@ def main() -> int:
         action="store_true",
         help="同时检查三期政策/监管信源（seed_sources.POLICY_SOURCES）",
     )
+    parser.add_argument(
+        "--include-batch2",
+        action="store_true",
+        help="同时检查第四批扩展信源（seed_sources.BATCH2_SOURCES）",
+    )
     args = parser.parse_args()
 
     only = {k.strip() for k in args.only.split(",") if k.strip()}
-    catalog = [*MVP_SOURCES, *(POLICY_SOURCES if args.include_policy else [])]
+    catalog = [
+        *MVP_SOURCES,
+        *(POLICY_SOURCES if args.include_policy else []),
+        *(BATCH2_SOURCES if args.include_batch2 else []),
+    ]
     sources = [s for s in catalog if not only or s["key"] in only]
     if not sources:
         print(f"ERROR: --only 未匹配到任何信源: {args.only}", file=sys.stderr)

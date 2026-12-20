@@ -1,0 +1,258 @@
+{
+  "checked_at": "2026-12-20T12:05:06.992969+00:00",
+  "user_agent": "AIRadarBot/0.1 (+contact-pending)",
+  "summary": {
+    "ok": 7,
+    "degraded": 0,
+    "blocked": 0,
+    "broken": 0
+  },
+  "structure_changed": [],
+  "results": [
+    {
+      "key": "google_research_blog",
+      "name": "Google Research Blog",
+      "fetch_method": "rss",
+      "homepage_url": "https://research.google/blog/",
+      "credibility_tier": 1,
+      "checks": {
+        "robots": {
+          "allowed": true,
+          "note": "robots 允许"
+        },
+        "homepage_http_status": 200,
+        "feed_robots": {
+          "allowed": true,
+          "note": "robots 允许"
+        },
+        "rss": {
+          "target_url": "https://research.google/blog/rss/",
+          "http_status": 200,
+          "items": 100,
+          "latest_published": "Wed, 29 Apr 2026 21:07:00 +0000",
+          "coverage": {
+            "title": 1.0,
+            "link": 1.0,
+            "published": 1.0
+          },
+          "bozo": false,
+          "bozo_error": null,
+          "ok": true,
+          "degraded": false
+        }
+      },
+      "discovered_feed_url": "https://research.google/blog/rss/",
+      "status": "ok"
+    },
+    {
+      "key": "microsoft_research_blog",
+      "name": "Microsoft Research Blog",
+      "fetch_method": "rss",
+      "homepage_url": "https://www.microsoft.com/en-us/research/blog/",
+      "credibility_tier": 1,
+      "checks": {
+        "robots": {
+          "allowed": true,
+          "note": "robots 允许"
+        },
+        "homepage_http_status": 200,
+        "feed_robots": {
+          "allowed": true,
+          "note": "robots 允许"
+        },
+        "rss": {
+          "target_url": "https://www.microsoft.com/en-us/research/feed/",
+          "http_status": 200,
+          "items": 10,
+          "latest_published": "Tue, 17 Nov 2026 16:52:17 +0000",
+          "coverage": {
+            "title": 1.0,
+            "link": 1.0,
+            "published": 1.0
+          },
+          "bozo": false,
+          "bozo_error": null,
+          "ok": true,
+          "degraded": false
+        }
+      },
+      "discovered_feed_url": "https://www.microsoft.com/en-us/research/feed/",
+      "status": "ok"
+    },
+    {
+      "key": "qwen_blog",
+      "name": "Qwen Blog",
+      "fetch_method": "rss",
+      "homepage_url": "https://qwenlm.github.io/blog/",
+      "credibility_tier": 1,
+      "checks": {
+        "robots": {
+          "allowed": true,
+          "note": "robots 允许"
+        },
+        "homepage_http_status": 200,
+        "feed_robots": {
+          "allowed": true,
+          "note": "robots 允许"
+        },
+        "rss": {
+          "target_url": "https://qwenlm.github.io/blog/index.xml",
+          "http_status": 200,
+          "items": 44,
+          "latest_published": "Wed, 28 Dec 2022 18:01:21 +0800",
+          "coverage": {
+            "title": 1.0,
+            "link": 1.0,
+            "published": 1.0
+          },
+          "bozo": false,
+          "bozo_error": null,
+          "ok": true,
+          "degraded": false
+        }
+      },
+      "discovered_feed_url": "https://qwenlm.github.io/blog/index.xml",
+      "status": "ok"
+    },
+    {
+      "key": "the_verge_ai",
+      "name": "The Verge AI",
+      "fetch_method": "rss",
+      "homepage_url": "https://www.theverge.com/ai-artificial-intelligence",
+      "credibility_tier": 2,
+      "checks": {
+        "robots": {
+          "allowed": true,
+          "note": "robots 允许"
+        },
+        "homepage_http_status": 200,
+        "feed_robots": {
+          "allowed": true,
+          "note": "robots 允许"
+        },
+        "rss": {
+          "target_url": "https://www.theverge.com/rss/index.xml",
+          "http_status": 200,
+          "items": 10,
+          "latest_published": "2026-12-20T06:59:15-05:00",
+          "coverage": {
+            "title": 1.0,
+            "link": 1.0,
+            "published": 1.0
+          },
+          "bozo": false,
+          "bozo_error": null,
+          "ok": true,
+          "degraded": false
+        }
+      },
+      "discovered_feed_url": "https://www.theverge.com/rss/index.xml",
+      "status": "ok"
+    },
+    {
+      "key": "mit_tech_review_ai",
+      "name": "MIT Technology Review AI",
+      "fetch_method": "rss",
+      "homepage_url": "https://www.technologyreview.com/topic/artificial-intelligence/",
+      "credibility_tier": 2,
+      "checks": {
+        "robots": {
+          "allowed": true,
+          "note": "robots 允许"
+        },
+        "homepage_http_status": 200,
+        "feed_robots": {
+          "allowed": true,
+          "note": "robots 允许"
+        },
+        "rss": {
+          "target_url": "https://www.technologyreview.com/topic/artificial-intelligence/feed",
+          "http_status": 200,
+          "items": 10,
+          "latest_published": "Wed, 16 Dec 2026 14:00:00 +0000",
+          "coverage": {
+            "title": 1.0,
+            "link": 1.0,
+            "published": 1.0
+          },
+          "bozo": false,
+          "bozo_error": null,
+          "ok": true,
+          "degraded": false
+        }
+      },
+      "discovered_feed_url": "https://www.technologyreview.com/topic/artificial-intelligence/feed",
+      "status": "ok"
+    },
+    {
+      "key": "latent_space",
+      "name": "Latent Space",
+      "fetch_method": "rss",
+      "homepage_url": "https://www.latent.space/",
+      "credibility_tier": 4,
+      "checks": {
+        "robots": {
+          "allowed": true,
+          "note": "robots.txt HTTP 301，视为无限制"
+        },
+        "homepage_http_status": 200,
+        "feed_robots": {
+          "allowed": true,
+          "note": "robots 允许"
+        },
+        "rss": {
+          "target_url": "https://latent.space/feeds/all.xml",
+          "http_status": 200,
+          "items": 20,
+          "latest_published": "Wed, 16 Dec 2026 05:10:37 GMT",
+          "coverage": {
+            "title": 1.0,
+            "link": 1.0,
+            "published": 1.0
+          },
+          "bozo": false,
+          "bozo_error": null,
+          "ok": true,
+          "degraded": false
+        }
+      },
+      "discovered_feed_url": "https://latent.space/feeds/all.xml",
+      "status": "ok"
+    },
+    {
+      "key": "lilianweng_blog",
+      "name": "Lil'Log",
+      "fetch_method": "rss",
+      "homepage_url": "https://lilianweng.github.io/",
+      "credibility_tier": 4,
+      "checks": {
+        "robots": {
+          "allowed": true,
+          "note": "robots 允许"
+        },
+        "homepage_http_status": 200,
+        "feed_robots": {
+          "allowed": true,
+          "note": "robots 允许"
+        },
+        "rss": {
+          "target_url": "https://lilianweng.github.io/index.xml",
+          "http_status": 200,
+          "items": 53,
+          "latest_published": "Wed, 29 Jan 2020 00:00:00 +0000",
+          "coverage": {
+            "title": 1.0,
+            "link": 1.0,
+            "published": 1.0
+          },
+          "bozo": false,
+          "bozo_error": null,
+          "ok": true,
+          "degraded": false
+        }
+      },
+      "discovered_feed_url": "https://lilianweng.github.io/index.xml",
+      "status": "ok"
+    }
+  ]
+}

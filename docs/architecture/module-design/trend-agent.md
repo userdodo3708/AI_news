@@ -40,8 +40,13 @@ heat = 12·ln(1 + event_count)
 
 ## 4. 外部信号
 
-- 仅对 URL 能识别出 GitHub 仓库或 HN item 的已分析文章采集。
+- 仅对 URL 能识别出 GitHub 仓库、HN item、Hugging Face 模型页或 Reddit 帖子的已分析文章采集：
+  - GitHub：`github_stars`、`github_forks`（`api.github.com/repos/{owner}/{repo}`）
+  - Hacker News：`hn_points`、`hn_comments`（Firebase item API）
+  - Hugging Face：`hf_likes`、`hf_downloads`（`huggingface.co/api/models/{owner}/{repo}`，跳过 papers/blog/datasets/spaces 等保留路径）
+  - Reddit：`reddit_score`、`reddit_comments`（`/r/{sub}/comments/{id}.json?limit=1`）
 - 同一 `(article, signal_type)` 在 `external_signal_min_interval_hours=24` 内不重复采集；超时 `external_signal_timeout_seconds=10`。
+- 讨论量口径（`heat_v1` d 项）：`hn_points + hn_comments + reddit_score + reddit_comments + hf_likes`；star 增速仅用 `github_stars`。
 - 失败逐条记录，不影响其他条目。
 
 ## 5. 前端与 API

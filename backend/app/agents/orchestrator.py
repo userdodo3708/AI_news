@@ -85,7 +85,25 @@ def detect_intent(goal: str) -> Intent | None:
 
 def report_type_from_goal(goal: str) -> str:
     g = (goal or "").lower()
+    if "专题" in g or "topic report" in g or "topic_report" in g:
+        return "topic"
     return "weekly" if ("周报" in g or "weekly" in g) else "daily"
+
+
+def extract_report_params(goal: str) -> dict[str, Any]:
+    """解析报告目标中的可选参数：topic_id=N 与冒号后的 focus 文本。"""
+    text = goal or ""
+    params: dict[str, Any] = {}
+    match = re.search(r"topic_id=(\d+)", text)
+    if match:
+        params["topic_id"] = int(match.group(1))
+    for sep in ("：", ":"):
+        if sep in text:
+            focus = text.split(sep, 1)[1].strip()
+            if focus:
+                params["focus"] = focus[:200]
+            break
+    return params
 
 
 def trend_action_from_goal(goal: str) -> str:
@@ -166,6 +184,9 @@ def build_plan(intent: Intent, goal: str, settings: Settings | None = None) -> O
         )
     if intent == "report":
         report_type = report_type_from_goal(goal)
+        report_params = {"report_type": report_type, **extract_report_params(goal)}
+        if report_type != "topic":
+            report_params.pop("topic_id", None)
         return OrchestratorOutput(
             intent="report",
             plan=Plan(
@@ -174,7 +195,7 @@ def build_plan(intent: Intent, goal: str, settings: Settings | None = None) -> O
                         id="n1",
                         agent="report",
                         action="generate_report",
-                        params={"report_type": report_type},
+                        params=report_params,
                     ),
                     PlanNode(
                         id="n2",

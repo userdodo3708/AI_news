@@ -2,7 +2,7 @@
 
 - 状态：进行中
 - 开始：2026-12-17（P1 上线前收口与质量基线完成后）
-- 关联变更：`changes/completed/006-cost-pricing-and-release-hardening/`、`changes/completed/007-p1-quality-baseline/`、`changes/completed/008-docs-structure-normalization/`（文档治理）、`changes/completed/009-snapshot-retention-cleanup/`、`changes/completed/010-subscription-targeted-reconcile/`
+- 关联变更：`changes/completed/006-cost-pricing-and-release-hardening/`、`changes/completed/007-p1-quality-baseline/`、`changes/completed/008-docs-structure-normalization/`（文档治理）、`changes/completed/009-snapshot-retention-cleanup/`、`changes/completed/010-subscription-targeted-reconcile/`、`changes/completed/011-more-sources-batch2/`、`changes/completed/012-external-signals-expansion/`、`changes/completed/013-knowledge-conflict-recall/`、`changes/completed/014-topic-report/`
 - 需求：NFR-QUAL-03、NFR-PERF-01、NFR-DEP-01、NFR-REL-01、FR-ANA-05、FR-SUB-03、FR-API-07
 
 ## 目标
@@ -21,8 +21,8 @@
 | 6 | 持续运行性能样本（NFR-PERF-01） | P1 | `perf_report.py` 样本 ≥100 条后给出 P95 是否 ≤15 分钟的结论 | 进行中（待积累） |
 | 7 | 前端容器镜像实测构建 | P1 | `docker compose --profile frontend build` 成功并记录 | 待开始 |
 | 8 | 订阅命中触发定向 `knowledge.reconcile`（TD-D24） | P2 | 订阅目标重大变化后知识条目更新并有测试 | ✅ 2026-12-20（010） |
-| 9 | 更多信源按批接入（TD-14 余项） | P2 | 每批健康检查通过、fixtures、seed、`source_healthcheck` 报告 | 待开始 |
-| 10 | 外部信号扩展 / 冲突召回 / 专题报告（TD-D22/D23/04） | P2/P3 | 各自变更记录与测试 | 待开始 |
+| 9 | 更多信源按批接入（TD-14 余项） | P2 | 每批健康检查通过、fixtures、seed、`source_healthcheck` 报告 | ✅ 2026-12-20（011，7 源 7/7 ok；VentureBeat 429 暂缓） |
+| 10 | 外部信号扩展 / 冲突召回 / 专题报告（TD-D22/D23/04） | P2/P3 | 各自变更记录与测试 | ✅ 2026-12-20（012 HF/Reddit；013 冲突召回；014 专题报告） |
 
 ## 风险
 

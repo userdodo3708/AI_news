@@ -84,6 +84,21 @@
 | NIST AI | https://www.nist.gov/artificial-intelligence | 标准与框架 |
 | 国家网信办 | http://www.cac.gov.cn/ | 国内监管动态 |
 
+
+## 六·五、第四批扩展信源（已接入 2026-12-20）
+
+> 状态：**已接入 7 个**（T1 3 / T2 2 / T4 2），健康检查 7/7 ok，报告 `docs/source-health-report-batch2.json`；`seed_sources.py --include-batch2` 写入，每源已有最小解析样本。VentureBeat AI 因健康检查返回 HTTP 429 暂缓，后续重试评估。
+
+| 名称 | 等级 | 入口 | 抓取方式 | 频率 | 语言 |
+|---|---|---|---|---|---|
+| Google Research Blog | T1 | https://research.google/blog/ | rss（自动发现 `/rss/`） | 1 小时 | en |
+| Microsoft Research Blog | T1 | https://www.microsoft.com/en-us/research/blog/ | rss | 2 小时 | en |
+| Qwen Blog | T1 | https://qwenlm.github.io/blog/ | rss | 2 小时 | en |
+| The Verge AI | T2 | https://www.theverge.com/ai-artificial-intelligence | rss | 1 小时 | en |
+| MIT Technology Review AI | T2 | https://www.technologyreview.com/topic/artificial-intelligence/ | rss | 2 小时 | en |
+| Latent Space | T4 | https://www.latent.space/ | rss | 每天 | en |
+| Lil'Log | T4 | https://lilianweng.github.io/ | rss | 每周 | en |
+
 ## 七、暂不接入
 
 - X（Twitter）：官方 API 成本高且条款限制多，三期再评估。

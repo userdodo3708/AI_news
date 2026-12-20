@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>MIT Technology Review AI</title>
+  <link href="https://www.technologyreview.com/topic/artificial-intelligence/"/>
+  <updated>2026-12-16T07:00:00+00:00</updated>
+  <entry>
+    <title>The state of AI agents in 2026</title>
+    <link href="https://www.technologyreview.com/2026/12/16/state-of-ai-agents/"/>
+    <updated>2026-12-16T07:00:00+00:00</updated>
+    <content type="html">&lt;p&gt;What actually works in enterprise agent deployments.&lt;/p&gt;</content>
+  </entry>
+  <entry>
+    <title>Why evaluation is the bottleneck</title>
+    <link href="https://www.technologyreview.com/2026/12/12/evaluation-bottleneck/"/>
+    <updated>2026-12-12T07:00:00+00:00</updated>
+    <content type="html">&lt;p&gt;Teams struggle to measure agent reliability.&lt;/p&gt;</content>
+  </entry>
+</feed>

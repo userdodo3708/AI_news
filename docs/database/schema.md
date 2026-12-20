@@ -59,7 +59,7 @@
 
 ### external_signals
 `id, entity_id, article_id, signal_type, value, captured_at`
-- `signal_type` 如 github_stars/github_forks、hn_points/hn_comments。
+- `signal_type` 允许：`github_stars`、`github_forks`、`hn_points`、`hn_comments`、`reddit_score`、`reddit_comments`、`hf_likes`、`hf_downloads`、`arxiv_citations`（迁移 `0004_reddit_comments` 补 `reddit_comments`）。
 
 ### topic_metrics_daily / entity_metrics_daily
 `topic_id | entity_id, metric_date, event_count, article_count, weighted_score, source_count, github_stars_delta, discussion_count, heat_score, growth_rate_7d, heat_formula_version`

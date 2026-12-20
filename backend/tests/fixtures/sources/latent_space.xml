@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Latent Space</title>
+  <link href="https://www.latent.space/"/>
+  <updated>2026-12-15T12:00:00+00:00</updated>
+  <entry>
+    <title>Agent infrastructure deep dive</title>
+    <link href="https://www.latent.space/p/agent-infrastructure-deep-dive"/>
+    <updated>2026-12-15T12:00:00+00:00</updated>
+    <content type="html">&lt;p&gt;A conversation about sandboxes, memory and tracing for agents.&lt;/p&gt;</content>
+  </entry>
+  <entry>
+    <title>Small models, big context</title>
+    <link href="https://www.latent.space/p/small-models-big-context"/>
+    <updated>2026-12-08T12:00:00+00:00</updated>
+    <content type="html">&lt;p&gt;How long-context retrieval changes product design.&lt;/p&gt;</content>
+  </entry>
+</feed>
