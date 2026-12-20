@@ -3,7 +3,7 @@
 > 自动抓取 AI 领域最新资讯（论文、模型发布、开源项目、融资、政策、技术博客），经去重、分类、摘要、实体抽取后沉淀为可检索知识库，并持续产出趋势分析、日报与周报。
 > 最终目标：对 Agent 说「帮我抓取过去 7 天 AI Agent 方向的重要资讯，整理入库，分析本周趋势，并生成周报」，Agent 自动完成全流程。
 
-**当前状态（2026-12-20）**：阶段 0~3 功能范围已落地；P1 上线前收口完成认证/RBAC、成本单价表与 `cost_usd`（`pricing_v2`，DeepSeek 峰值价上限估算）、默认账号弱密码治理、评估回归 CI 门禁、生产 PostgreSQL 密码认证与 secrets 校验；P1 质量基线完成 25 源验收样本/Playwright 降级、评估金标流程、L4 多 chunk 判重、实体向量合并、候选话题发现与阈值校准脚本；阶段 4 已完成快照保留期清理（TD-D11）、订阅命中触发定向知识复核（TD-D24）、第四批 7 信源接入（TD-14 余项）、外部信号扩展 HF/Reddit（TD-D22，迁移 `0004_reddit_comments`）、知识冲突向量召回（TD-D23）与专题报告 + LLM 编辑摘要（TD-04）。测试 **350 passed（322 单元 + 28 DB）**、ruff 与前端构建通过；信源配置 25 个（15 一期 + 3 政策 + 7 扩展批2，第四批健康检查 7/7 ok）；CI 5 个 job 已在 GitHub Actions 实跑通过（run `50065857290`，可选真实模型冒烟待配置 Secrets）。需求完成度 95 行（✅ 78 / 🟡 16 / ⬜ 1）见 [需求追踪矩阵](docs/requirements/traceability-matrix.md)，当前阶段与下一步见 [plans/current-phase.md](plans/current-phase.md)，技术债见 [plans/backlog.md](plans/backlog.md)。
+**当前状态（2026-12-20）**：阶段 0~3 功能范围已落地；P1 上线前收口完成认证/RBAC、成本单价表与 `cost_usd`（`pricing_v2`，DeepSeek 峰值价上限估算）、默认账号弱密码治理、评估回归 CI 门禁、生产 PostgreSQL 密码认证与 secrets 校验；P1 质量基线完成 25 源验收样本/Playwright 降级、评估金标流程、L4 多 chunk 判重、实体向量合并、候选话题发现与阈值校准脚本；阶段 4 已完成快照保留期清理（TD-D11）、订阅命中触发定向知识复核（TD-D24）、第四批 7 信源接入（TD-14 余项）、外部信号扩展 HF/Reddit（TD-D22，迁移 `0004_reddit_comments`）、知识冲突向量召回（TD-D23）与专题报告 + LLM 编辑摘要（TD-04）。测试 **350 passed（322 单元 + 28 DB）**、ruff 与前端构建通过；信源配置 25 个（15 一期 + 3 政策 + 7 扩展批2，第四批健康检查 7/7 ok）；CI 5 个 job 已在 GitHub Actions 实跑通过（最新 run `50632241676`，2026-12-20，含 350 项测试、前端构建与 compose 校验；可选真实模型冒烟待配置 Secrets）。需求完成度 95 行（✅ 78 / 🟡 16 / ⬜ 1）见 [需求追踪矩阵](docs/requirements/traceability-matrix.md)，当前阶段与下一步见 [plans/current-phase.md](plans/current-phase.md)，技术债见 [plans/backlog.md](plans/backlog.md)。
 
 ## 目录
 
@@ -699,7 +699,7 @@ python scripts/security_check.py --database-url "postgresql+psycopg://airadar@lo
 - **外部信号与专题报告**：外部信号覆盖 GitHub/HN/Hugging Face/Reddit，`arxiv_citations` 等未接，Reddit 公共端点可能限流；专题报告编辑摘要走强模型并校验 `[n]` 引用，失败/不可用降级模板，日报/周报仍为确定性模板。
 - **成本与观测**：`cost_usd` 已按 `LLM_*_PRICE_PER_1K` 单价表计算；当前单价取自 DeepSeek `deepseek-flash` 官网（`pricing_v2`，峰值+缓存未命中），因此是**上限估算**（未区分缓存命中与峰谷）；单篇 token 预算非硬中断；性能统计已可计算 P50/P95/P99，但当前样本（9 篇）不足 100 条门槛，仅作参考。
 - **问答流式**：`/qa?stream=true` 为整段 delta，非 token 级流式。
-- **运维/安全**：前端 Docker 镜像未实测构建；CI 已托管实跑通过（真实模型冒烟需配置 Secrets）；本地 PostgreSQL 仍为 trust（生产用 `docker-compose.prod.yml` 切 scram-sha-256）；开发库默认账号 `admin` / `user001` 密码为 `123456`（生产不会生成弱密码，可用 `scripts/seed_users.py --random` 初始化）；读接口当前公开，写接口/审核/发布/订阅通知接口需 Bearer JWT。
+- **运维/安全**：前端 Docker 镜像已实测构建（2026-12-20，容器 HTTP 200）；CI 已托管实跑通过（真实模型冒烟需配置 Secrets）；本地 PostgreSQL 仍为 trust（生产用 `docker-compose.prod.yml` 切 scram-sha-256）；开发库默认账号 `admin` / `user001` 密码为 `123456`（生产不会生成弱密码，可用 `scripts/seed_users.py --random` 初始化）；读接口当前公开，写接口/审核/发布/订阅通知接口需 Bearer JWT。
 - **Embedding**：更换模型/路径后必须执行 `scripts/reindex_embeddings.py`，否则新旧向量空间不一致会导致召回下降。
 
 完整清单与优先级见 [docs/TECHNICAL-DEBT.md](docs/TECHNICAL-DEBT.md)。
