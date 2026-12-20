@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Microsoft Research Blog</title>
+  <link href="https://www.microsoft.com/en-us/research/blog/"/>
+  <updated>2026-12-15T10:00:00+00:00</updated>
+  <entry>
+    <title>Advancing small language models for agents</title>
+    <link href="https://www.microsoft.com/en-us/research/blog/advancing-small-language-models-agents/"/>
+    <updated>2026-12-15T10:00:00+00:00</updated>
+    <content type="html">&lt;p&gt;Small models with tool use and memory for agent workloads.&lt;/p&gt;</content>
+  </entry>
+  <entry>
+    <title>Reliable retrieval at scale</title>
+    <link href="https://www.microsoft.com/en-us/research/blog/reliable-retrieval-at-scale/"/>
+    <updated>2026-12-12T10:00:00+00:00</updated>
+    <content type="html">&lt;p&gt;Lessons from large-scale retrieval evaluation.&lt;/p&gt;</content>
+  </entry>
+</feed>

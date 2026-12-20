@@ -13,7 +13,7 @@
 | 评估回归 | `backend/scripts/eval_regression.py` | 六类任务（qa/summary/classification/entity_extraction/dedup/importance_rank），写 `eval_cases`/`eval_results`，支持 `--compare` 与门禁 |
 | 真实模型 E2E | `backend/scripts/smoke_*.py` | `smoke_llm.py`、`smoke_analyst.py`、`smoke_langfuse.py`，手工/可选 CI 触发 |
 
-当前基线（2026-12-20）：**333 passed（310 单元 + 23 DB 集成）**，ruff 通过，前端 typecheck/build 通过，CI run `50065857290` 常规 4 job success。
+当前基线（2026-12-20）：**350 passed（322 单元 + 28 DB 集成）**，ruff 通过，前端 typecheck/build 通过，CI run `50065857290` 常规 4 job success。
 
 ## 2. 常用命令
 

@@ -842,6 +842,37 @@ class KnowledgeAgent:
                 existing.updated_at = existing.valid_to
             return {"action": "disputed" if decision == "disputed" else "superseded", "knowledge_item_id": int(item.id)}
 
+        # 标题不同的潜在冲突：按同实体/主题 + 向量相似召回 active 条目，再由 LLM 判定矛盾（TD-D23）
+        recalled: tuple[KnowledgeItem, float] | None = None
+        if self.settings.knowledge_conflict_recall_enabled:
+            recalled = self._recall_conflict_candidate(ctx, db, kind, entity_id, topic_id, title, content)
+        if recalled is not None:
+            candidate, similarity = recalled
+            item = self._create_item(
+                ctx, db, kind, title, content, entity_id, topic_id, article, status="disputed", supersedes_id=None
+            )
+            candidate.status = "disputed"
+            candidate.updated_at = datetime.now(UTC)
+            record_step(
+                db,
+                ctx.run_id,
+                agent_name="knowledge",
+                tool_name="conflict_recall",
+                input={
+                    "article_id": int(article.id),
+                    "candidate_id": int(candidate.id),
+                    "similarity": round(float(similarity), 4),
+                },
+                output={"contradict": True, "decision": "disputed", "knowledge_item_id": int(item.id)},
+            )
+            ctx.step_no += 1
+            return {
+                "action": "disputed",
+                "knowledge_item_id": int(item.id),
+                "candidate_id": int(candidate.id),
+                "similarity": round(float(similarity), 4),
+            }
+
         item = self._create_item(
             ctx, db, kind, title, content, entity_id, topic_id, article, status="active", supersedes_id=None
         )
@@ -968,6 +999,59 @@ class KnowledgeAgent:
         tiers = [int(row[0]) for row in rows]
         dates = [row[1] for row in rows if row[1] is not None]
         return min(tiers), max(dates) if dates else None
+
+    def _recall_conflict_candidate(
+        self,
+        ctx: AgentContext,
+        db: Session,
+        kind: str,
+        entity_id: int | None,
+        topic_id: int | None,
+        title: str,
+        content: str,
+    ) -> tuple[KnowledgeItem, float] | None:
+        """向量召回候选冲突条目（同实体/主题 active 条目 → 相似度阈值 → LLM 判定矛盾）。
+
+        Embedding 不可用或 LLM 不可用时保守返回 None（不制造 disputed）；最多判定
+        `knowledge_conflict_max_candidates` 个候选，全部判为不矛盾则返回 None。
+        """
+        stmt = select(KnowledgeItem).where(KnowledgeItem.status == "active", KnowledgeItem.kind == kind)
+        clauses = []
+        if entity_id is not None:
+            clauses.append(KnowledgeItem.entity_id == entity_id)
+        if topic_id is not None:
+            clauses.append(KnowledgeItem.topic_id == topic_id)
+        if clauses:
+            stmt = stmt.where(or_(*clauses))
+        limit = max(1, int(self.settings.knowledge_conflict_candidate_limit))
+        candidates = list(
+            db.scalars(stmt.order_by(KnowledgeItem.updated_at.desc(), KnowledgeItem.id.desc()).limit(limit)).all()
+        )
+        if not candidates:
+            return None
+        texts = [f"{title}\n{content}", *[f"{item.title}\n{item.content}" for item in candidates]]
+        try:
+            vectors = self.embeddings.embed_texts(texts)
+        except EmbeddingError as exc:
+            logger.info("知识冲突向量召回跳过（Embedding 不可用）：%s", exc)
+            return None
+        if len(vectors) != len(texts) or not vectors:
+            return None
+        new_vector = vectors[0]
+        scored: list[tuple[float, KnowledgeItem]] = []
+        for candidate, vector in zip(candidates, vectors[1:], strict=False):
+            similarity = cosine_similarity(new_vector, vector)
+            if similarity >= self.settings.knowledge_conflict_similarity:
+                scored.append((similarity, candidate))
+        scored.sort(key=lambda pair: pair[0], reverse=True)
+        max_candidates = max(1, int(self.settings.knowledge_conflict_max_candidates))
+        for similarity, candidate in scored[:max_candidates]:
+            contradict = self._judge_conflict(ctx, db, candidate, title, content)
+            if contradict is True:
+                return candidate, float(similarity)
+            if contradict is None:
+                return None
+        return None
 
     def _judge_conflict(self, ctx: AgentContext, db: Session, existing: KnowledgeItem, title: str, content: str) -> bool | None:
         available = getattr(self.llm, "available", None)

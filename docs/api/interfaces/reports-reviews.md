@@ -6,16 +6,18 @@
 |---|---|---|---|
 | GET | `/api/v1/reports` | 公开读 | 报告列表（`report_type`、`status`、limit/offset），含 `citation_count` |
 | GET | `/api/v1/reports/{report_id}` | 公开读 | 报告详情（`content_md` + `citations`） |
-| POST | `/api/v1/reports` | editor+ | 触发报告生成任务（202） |
+| POST | `/api/v1/reports` | editor+ | 触发报告生成任务（202；支持 `daily`/`weekly`/`topic`） |
 | POST | `/api/v1/reports/{report_id}/publish` | editor+ | 审核通过并发布（`reviewing → published`） |
 
 `POST /api/v1/reports` 请求：
 
 ```json
-{"report_type": "daily", "period_start": null, "period_end": null, "focus": "Agent 方向"}
+{"report_type": "topic", "period_start": null, "period_end": null, "topic_id": 5, "focus": "Agent 记忆"}
 ```
 
-`report_type ∈ daily|weekly`；`focus` ≤ 500 字符。
+`report_type ∈ daily|weekly|topic`；`topic_id` 可选（专题报告按主题筛选）；`focus` ≤ 500 字符（专题报告标题标签；无 `topic_id` 时作为关键词过滤标题/摘要；有 `topic_id` 时仅作标题标签）；`period_start/period_end` 默认：daily 当天、weekly 近 7 天、topic 近 14 天。
+
+专题报告正文包含「编辑摘要 / 时间线 / 对比与观察 / 待证实 / 引用列表」；编辑摘要由强模型（`report.topic_editor.v1`）只依据编号材料生成并校验 `[n]` 引用，失败/不可用时降级模板，`[n]` 与 `report_citations` 一一对应。
 
 报告详情字段：`id/report_type/title/period_start/period_end/topic_id/status/agent_run_id/published_at/created_at/content_md/citations[]`。
 

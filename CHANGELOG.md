@@ -5,12 +5,16 @@
 ## [Unreleased] — 阶段 4 上线准备（2026-12-20）
 
 ### Added
+- 第四批 7 个扩展信源（TD-14 余项）：`BATCH2_SOURCES` + `seed_sources.py --include-batch2`、`source_healthcheck.py --include-batch2`、feed 发现后缀补充；健康检查 7/7 ok（`docs/source-health-report-batch2.json`）；7 个 fixtures。
+- 外部信号扩展（TD-D22）：Hugging Face 模型 `hf_likes`/`hf_downloads` 与 Reddit 帖子 `reddit_score`/`reddit_comments` 采集，`_discussion` 纳入新信号；迁移 `0004_reddit_comments`。
+- 知识冲突向量召回（TD-D23）：同实体/主题 active 条目向量相似召回（≥0.82）+ LLM 矛盾判定，命中双方 `disputed` 并写 `conflict_recall` 审计；不可用时保守跳过。
+- 专题报告（TD-04）：`report_type=topic` 时间线/对比表/待证实/引用列表 + 强模型编辑摘要 `report.topic_editor.v1`（校验 `[n]` 引用，失败降级模板）；API/前端入口与 `topic_id`/`focus` 参数。
 - 快照保留期清理（TD-D11）：`core/storage.delete_snapshot`、`services/maintenance.cleanup_snapshots`（dry-run、成功后清空 `snapshot_path` + `raw_meta.snapshot_cleanup` 审计、失败保留路径重试）、Celery `maintenance.cleanup_snapshots`（Beat 每日 04:00，Beat 12→13 项）、CLI `scripts/cleanup_snapshots.py`；单元/集成测试。
 - 订阅命中触发定向知识复核（TD-D24）：`orchestrator.build_reconcile_goal`/`extract_reconcile_params`、Knowledge Agent `reconcile` 定向模式（目标文档幂等入库、范围内过期检查、实体归一、`reconcile_targets` 审计）、`match_and_notify` 可注入回调（仅新通知触发）、Celery `knowledge.reconcile_targets` 任务并在 Beat 任务/API 注入；单元/集成测试。
 
 ### Changed
-- 测试基线：333 passed（310 单元 + 23 DB 集成）；ruff 通过；需求矩阵 v3.10（95 行：✅ 77 / 🟡 17 / ⬜ 1）；FR-SUB-03 ✅；TD-D11、TD-D24 关闭。
-- 阶段 4 计划更新：任务 #4、#8 完成；文档同步（async-tasks、knowledge-agent、collector、API、部署手册、测试目录、README、AGENTS/CLAUDE）。
+- 测试基线：350 passed（322 单元 + 28 DB 集成）；ruff、前端 typecheck/build 通过；需求矩阵 v3.11（95 行：✅ 78 / 🟡 16 / ⬜ 1）；FR-RPT-03 ✅；TD-04、TD-D22、TD-D23 关闭；TD-14 余项第四批落地。
+- 阶段 4 计划更新：任务 #4、#8、#9、#10 完成；文档同步（需求/backlog/README/测试目录/部署与模块设计）。
 
 ## [文档结构规范化] — 2026-12-19
 

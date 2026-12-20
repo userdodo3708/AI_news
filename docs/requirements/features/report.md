@@ -6,7 +6,7 @@
 |---|---|---|---|
 | FR-RPT-01 | 单条资讯解读与重点推荐 | ✅ | `app/agents/report.py`（`interpret_article`）、`app/services/interpretation.py`、`app/services/recommendations.py`、`app/prompts/report.py`（`report.interpret.v1`） |
 | FR-RPT-02 | 每日简报 | ✅ | Beat `daily-brief` 每日 07:30；`reports(report_type=daily)` + `report_citations` |
-| FR-RPT-03 | 每周周报、专题综述 | 🟡 | 周报周一 07:30 生成，含趋势/知识章节；专题报告与 LLM 编辑视角未实现（TD-04，P2） |
+| FR-RPT-03 | 每周周报、专题综述 | ✅ | 周报周一 07:30 生成，含趋势/知识章节；专题报告（`report_type=topic`，时间线/对比表 + 强模型编辑摘要 `report.topic_editor.v1` + 模板降级，TD-04 关闭 2026-12-20） |
 | FR-RPT-04 | 所有报告带编号引用 `[n]`，对外展示附原文链接 | ✅ | `report_citations(ref_no)` 与正文 `[n]` 对应；Reviewer `citation_check`；前端详情展示引用与链接 |
 
 ## 报告类型
@@ -16,6 +16,7 @@
 | `daily` 日报 | Beat 07:30 / `POST /reports` | `reviewing` → `published`（人工发布，`report_auto_publish=false`） |
 | `weekly` 周报 | Beat 周一 07:30 / `POST /reports` | 同上 |
 | `custom` 单条解读 | `POST /articles/{id}/interpret` | 复用未发布解读，经过 Reviewer `citation_check` |
+| `topic` 专题报告 | `POST /reports`（`report_type=topic`、`topic_id`/`focus`） | 同 daily/weekly；正文含编辑摘要/时间线/对比表，需人工发布 |
 
 ## 约束与降级
 
@@ -27,5 +28,5 @@
 ## 验收与测试
 
 - 单元：`test_interpretation.py`（8 例）、`test_report_insights.py`。
-- 集成：`tests/integration/test_phase1_db.py`、`test_phase2_db.py`。
+- 集成：`tests/integration/test_phase1_db.py`、`test_phase2_db.py`、`test_topic_report_db.py`。
 - 实测：run 61/81 日报 9 引用 + Reviewer pass；run 60 引用问答。

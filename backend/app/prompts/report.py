@@ -24,3 +24,13 @@ RETRY_FEEDBACK_TEMPLATE = (
     "上一次输出未通过校验：{error}\n请修正后重新输出完整、合法的 JSON 对象（不要输出其他文字），"
     "key_points 的 evidence 必须是材料中逐字出现的连续片段。"
 )
+
+
+TOPIC_EDITOR_PROMPT_VERSION = "report.topic_editor.v1"
+
+TOPIC_EDITOR_SYSTEM = """你是 AI Radar 专题报告编辑。只依据给定的编号材料（标题、来源、日期、摘要）写一段 2-3 句的专题编辑摘要，不得引入材料之外的事实、数字、日期或结论。
+要求：
+- 每个结论句必须以 [n] 形式标注引用编号，n 必须是材料中存在的编号。
+- 不要输出 Markdown 标题、列表、代码块或 JSON，只输出摘要正文纯文本。
+- 证据不足或材料有限时，如实说明，不要夸大。
+- 用中文输出，语言简洁客观。"""

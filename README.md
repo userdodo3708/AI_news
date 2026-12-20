@@ -3,7 +3,7 @@
 > 自动抓取 AI 领域最新资讯（论文、模型发布、开源项目、融资、政策、技术博客），经去重、分类、摘要、实体抽取后沉淀为可检索知识库，并持续产出趋势分析、日报与周报。
 > 最终目标：对 Agent 说「帮我抓取过去 7 天 AI Agent 方向的重要资讯，整理入库，分析本周趋势，并生成周报」，Agent 自动完成全流程。
 
-**当前状态（2026-12-20）**：阶段 0~3 功能范围已落地；P1 上线前收口完成认证/RBAC、成本单价表与 `cost_usd`（`pricing_v2`，DeepSeek 峰值价上限估算）、默认账号弱密码治理、评估回归 CI 门禁、生产 PostgreSQL 密码认证与 secrets 校验；P1 质量基线完成 18 源验收样本/Playwright 降级、评估金标流程、L4 多 chunk 判重、实体向量合并、候选话题发现与阈值校准脚本；阶段 4 已完成快照保留期清理（TD-D11）与订阅命中触发定向知识复核（TD-D24）。测试 **333 passed（310 单元 + 23 DB）**、ruff 与前端构建通过；启用信源 18 个（15 一期 + 3 政策）；CI 5 个 job 已在 GitHub Actions 实跑通过（run `50065857290`，可选真实模型冒烟待配置 Secrets）。需求完成度 95 行（✅ 77 / 🟡 17 / ⬜ 1）见 [需求追踪矩阵](docs/requirements/traceability-matrix.md)，当前阶段与下一步见 [plans/current-phase.md](plans/current-phase.md)，技术债见 [plans/backlog.md](plans/backlog.md)。
+**当前状态（2026-12-20）**：阶段 0~3 功能范围已落地；P1 上线前收口完成认证/RBAC、成本单价表与 `cost_usd`（`pricing_v2`，DeepSeek 峰值价上限估算）、默认账号弱密码治理、评估回归 CI 门禁、生产 PostgreSQL 密码认证与 secrets 校验；P1 质量基线完成 25 源验收样本/Playwright 降级、评估金标流程、L4 多 chunk 判重、实体向量合并、候选话题发现与阈值校准脚本；阶段 4 已完成快照保留期清理（TD-D11）、订阅命中触发定向知识复核（TD-D24）、第四批 7 信源接入（TD-14 余项）、外部信号扩展 HF/Reddit（TD-D22，迁移 `0004_reddit_comments`）、知识冲突向量召回（TD-D23）与专题报告 + LLM 编辑摘要（TD-04）。测试 **350 passed（322 单元 + 28 DB）**、ruff 与前端构建通过；信源配置 25 个（15 一期 + 3 政策 + 7 扩展批2，第四批健康检查 7/7 ok）；CI 5 个 job 已在 GitHub Actions 实跑通过（run `50065857290`，可选真实模型冒烟待配置 Secrets）。需求完成度 95 行（✅ 78 / 🟡 16 / ⬜ 1）见 [需求追踪矩阵](docs/requirements/traceability-matrix.md)，当前阶段与下一步见 [plans/current-phase.md](plans/current-phase.md)，技术债见 [plans/backlog.md](plans/backlog.md)。
 
 ## 目录
 
@@ -224,7 +224,7 @@ project/
 │   │   ├── services/            # search、scoring、heat、trends、topic_discovery、subscriptions、interpretation、recommendations、evaluation、perf、pricing、users、runs、alerts
 │   │   └── workers/             # celery_app（队列/Beat 13 项）+ tasks/{orchestration,collect,analyze,knowledge,trend,report,subscriptions,maintenance}
 │   ├── scripts/                 # 运维/种子/健康检查/评估/安全/快照清理脚本（对应规范中的根 scripts/）
-│   └── tests/                   # unit（310 用例）、integration（23 个 DB 集成用例）、fixtures/sources（18 源样本）（对应规范中的根 tests/）
+│   └── tests/                   # unit（322 用例）、integration（28 个 DB 集成用例）、fixtures/sources（25 源样本）（对应规范中的根 tests/）
 │
 ├── frontend/                    # Next.js 15 + React 19 + Ant Design 5 + ECharts + TanStack Query
 │   └── src/
@@ -327,6 +327,14 @@ DATABASE_URL="postgresql+psycopg://airadar@localhost:5432/airadar" \
 DATABASE_URL="postgresql+psycopg://airadar@localhost:5432/airadar" \
   .venv/Scripts/python.exe scripts/seed_sources.py --include-policy --update-existing \
   --enable-from-report ../docs/source-health-report-policy.json
+
+# 第四批扩展信源（7 个）：健康检查 7/7 ok 后启用
+.venv/Scripts/python.exe scripts/source_healthcheck.py --include-batch2 \
+  --only google_research_blog,microsoft_research_blog,qwen_blog,the_verge_ai,mit_tech_review_ai,latent_space,lilianweng_blog \
+  --output ../docs/source-health-report-batch2.json
+DATABASE_URL="postgresql+psycopg://airadar@localhost:5432/airadar" \
+  .venv/Scripts/python.exe scripts/seed_sources.py --include-batch2 --update-existing \
+  --enable-from-report ../docs/source-health-report-batch2.json
 ```
 
 ### 7.5 本机开发（不使用容器跑 API）
@@ -677,17 +685,18 @@ python scripts/security_check.py --database-url "postgresql+psycopg://airadar@lo
 
 | 状态 | 内容 |
 |---|---|
-| ✅ 已完成 | 阶段 0 工程地基；一期采集/分析/检索问答/日报/Reviewer/业务 API/前端/认证与 RBAC；二期知识沉淀/趋势/周报深化/评估扩展/单条解读与重点推荐/候选话题发现与实体向量合并；三期订阅通知/图谱/政策信源（含解析校准）/MCP/部署手册；模型单价表与 `cost_usd`、默认账号弱密码治理、评估回归 CI 门禁与托管实跑、生产 PostgreSQL 密码认证与 secrets 校验、「我的通知/订阅」按用户隔离、每信源验收样本与 Playwright 降级、L4 多 chunk 判重、阈值校准脚本 |
+| ✅ 已完成 | 阶段 0 工程地基；一期采集/分析/检索问答/日报/Reviewer/业务 API/前端/认证与 RBAC；二期知识沉淀/趋势/周报深化/评估扩展/单条解读与重点推荐/候选话题发现与实体向量合并；三期订阅通知/图谱/政策信源（含解析校准）/MCP/部署手册；模型单价表与 `cost_usd`、默认账号弱密码治理、评估回归 CI 门禁与托管实跑、生产 PostgreSQL 密码认证与 secrets 校验、「我的通知/订阅」按用户隔离、每信源验收样本与 Playwright 降级、L4 多 chunk 判重、阈值校准脚本；阶段 4：快照保留期清理（TD-D11）、订阅命中定向知识复核（TD-D24）、第四批 7 信源接入（TD-14 余项）、外部信号扩展 HF/Reddit（TD-D22）、知识冲突向量召回（TD-D23）、专题报告与 LLM 编辑摘要（TD-04） |
 | 🟡 进行中 | 人工金标与规模扩充（TD-10 余项，工具已就绪待人工复核）；更多信源按批接入（TD-14 余项）；性能统计缺持续调度样本与压测（NFR-PERF-01 余项） |
 | ⬜ 待开发（上线前 P1） | 真实模型冒烟需在仓库配置 `LLM_*` Secrets 后手动触发；真实转载/同事件样本的阈值校准结论需人工确认后调整默认值 |
-| ⬜ 待开发（二期余项/P2） | 外部信号扩展到 HF/Reddit（TD-D22）；知识冲突召回增强（TD-D23）；专题报告与 LLM 编辑视角（TD-04） |
+| ⬜ 待开发（二期余项/P2） | `arxiv_citations` 等其余外部信号；日报/周报 LLM 编辑视角；VentureBeat AI（429 暂缓）与更多信源分批接入 |
 
 ### 12.2 已知限制
 
 - **订阅**：命中已触发定向 `knowledge.reconcile`（TD-D24，2026-12-20）；通知表无 payload 字段（读取时拼装）；订阅/通知已按登录用户隔离（admin 可管理全部），仍无用户级静音时段，Webhook 地址与密钥为全局配置。
-- **信源**：HTML 采集已按站点选择器解析（GitHub Trending/机器之心/HF Papers/Anthropic/政策源等），机器之心等 JS 壳页优先 Playwright、缺浏览器自动降级 HTTP；作者/发布时间用 meta/JSON-LD 兜底，缺失不阻塞；站点改版由健康检查 `structure_changed` 告警，选择器需随改版维护。
+- **信源**：配置 25 个（15 一期 + 3 政策 + 7 扩展批2）；HTML 采集已按站点选择器解析（GitHub Trending/机器之心/HF Papers/Anthropic/政策源等），机器之心等 JS 壳页优先 Playwright、缺浏览器自动降级 HTTP；作者/发布时间用 meta/JSON-LD 兜底，缺失不阻塞；站点改版由健康检查 `structure_changed` 告警，VentureBeat AI 因 429 暂缓。
 - **去重与事件**：L4 已由首 chunk 升级为多 chunk 最大相似度/质心判重（阈值默认 0.95，可用 `scripts/calibrate_thresholds.py` 校准）；事件归并默认余弦 0.85/标题 0.3，同样支持样本校准后人工调整。
-- **知识冲突**：仅在「同实体 + 同主题 + 同标题」命中时判定，表述差异大的冲突可能漏判；实体归一已支持向量候选 + LLM 确认（无 LLM 时仅接受 ≥0.97 高置信自动合并）。
+- **知识冲突**：支持精确同标题判定 + 同实体/主题 active 条目的向量相似召回（≥0.82）+ LLM 矛盾判定（TD-D23）；Embedding/LLM 不可用时保守不判冲突；跨语言与真实数据效果待评估。实体归一已支持向量候选 + LLM 确认（无 LLM 时仅接受 ≥0.97 高置信自动合并）。
+- **外部信号与专题报告**：外部信号覆盖 GitHub/HN/Hugging Face/Reddit，`arxiv_citations` 等未接，Reddit 公共端点可能限流；专题报告编辑摘要走强模型并校验 `[n]` 引用，失败/不可用降级模板，日报/周报仍为确定性模板。
 - **成本与观测**：`cost_usd` 已按 `LLM_*_PRICE_PER_1K` 单价表计算；当前单价取自 DeepSeek `deepseek-flash` 官网（`pricing_v2`，峰值+缓存未命中），因此是**上限估算**（未区分缓存命中与峰谷）；单篇 token 预算非硬中断；性能统计已可计算 P50/P95/P99，但当前样本（9 篇）不足 100 条门槛，仅作参考。
 - **问答流式**：`/qa?stream=true` 为整段 delta，非 token 级流式。
 - **运维/安全**：前端 Docker 镜像未实测构建；CI 已托管实跑通过（真实模型冒烟需配置 Secrets）；本地 PostgreSQL 仍为 trust（生产用 `docker-compose.prod.yml` 切 scram-sha-256）；开发库默认账号 `admin` / `user001` 密码为 `123456`（生产不会生成弱密码，可用 `scripts/seed_users.py --random` 初始化）；读接口当前公开，写接口/审核/发布/订阅通知接口需 Bearer JWT。

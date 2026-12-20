@@ -243,7 +243,7 @@ CREATE TABLE external_signals (
     entity_id    bigint REFERENCES entities(id) ON DELETE CASCADE,
     article_id   bigint REFERENCES articles(id) ON DELETE CASCADE,
     signal_type  text NOT NULL CHECK (signal_type IN
-                   ('github_stars','github_forks','hn_points','hn_comments','reddit_score','hf_likes','hf_downloads','arxiv_citations')),
+                   ('github_stars','github_forks','hn_points','hn_comments','reddit_score','reddit_comments','hf_likes','hf_downloads','arxiv_citations')),
     value        numeric NOT NULL,
     captured_at  timestamptz NOT NULL DEFAULT now(),
     CHECK (entity_id IS NOT NULL OR article_id IS NOT NULL)

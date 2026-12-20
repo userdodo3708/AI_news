@@ -305,10 +305,18 @@ export function getReport(id: number): Promise<ReportDetail> {
   return apiFetch<ReportDetail>(`/api/v1/reports/${id}`);
 }
 
-export function createReport(reportType: "daily" | "weekly", focus?: string): Promise<{ run_id: number; status: string }> {
+export function createReport(
+  reportType: "daily" | "weekly" | "topic",
+  focus?: string,
+  topicId?: number,
+): Promise<{ run_id: number; status: string }> {
   return apiFetch("/api/v1/reports", {
     method: "POST",
-    body: JSON.stringify({ report_type: reportType, focus: focus || undefined }),
+    body: JSON.stringify({
+      report_type: reportType,
+      focus: focus || undefined,
+      topic_id: topicId ?? undefined,
+    }),
   });
 }
 

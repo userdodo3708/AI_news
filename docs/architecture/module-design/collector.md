@@ -37,5 +37,5 @@
 
 ## 5. 测试与样本
 
-- `tests/unit/test_collector.py`、`test_url.py`、`test_robots_rules.py`、`test_github_api_check.py`、`test_external_signals.py`、`test_source_fixtures.py`（18 源 fixtures）。
+- `tests/unit/test_collector.py`、`test_url.py`、`test_robots_rules.py`、`test_github_api_check.py`、`test_external_signals.py`、`test_source_fixtures.py`（25 源 fixtures）。
 - `tests/integration/test_collector_db.py`（L1/L2 落库、失败停用）。

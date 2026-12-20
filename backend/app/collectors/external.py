@@ -1,6 +1,7 @@
-"""外部信号采集（DEVELOPMENT_PLAN §6.2.5）：GitHub stars/forks、Hacker News 点数与评论数。
+"""外部信号采集（DEVELOPMENT_PLAN §6.2.5）：GitHub stars/forks、Hacker News 点数与评论数、
+Hugging Face 模型 likes/downloads、Reddit 帖子 score/comments（TD-D22）。
 
-- 只对已分析文章中能从 URL 识别出 GitHub 仓库 / HN item 的条目采集
+- 只对已分析文章中能从 URL 识别出 GitHub 仓库 / HN item / HF 模型 / Reddit 帖子的条目采集
 - 同一 (article, signal_type) 在 `EXTERNAL_SIGNAL_MIN_INTERVAL_HOURS` 内不重复采集
 - 失败逐条记录，不影响其他条目；不写入任何推测值
 """
@@ -26,7 +27,12 @@ GITHUB_REPO_RE = re.compile(r"github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)")
 HN_ITEM_RE = re.compile(r"news\.ycombinator\.com/item\?id=(\d+)")
 GITHUB_API = "https://api.github.com"
 HN_API = "https://hacker-news.firebaseio.com/v0/item"
+HF_API = "https://huggingface.co/api/models"
+REDDIT_API = "https://www.reddit.com"
+HF_REPO_RE = re.compile(r"huggingface\.co/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)")
 _SKIP_OWNERS = {"topics", "features", "about", "pricing", "login", "signup"}
+_HF_RESERVED = {"papers", "blog", "docs", "datasets", "spaces", "models", "join", "login", "settings", "pricing", "tasks"}
+REDDIT_POST_RE = re.compile(r"reddit\.com/r/([A-Za-z0-9_]+)/comments/([A-Za-z0-9]+)")
 
 
 def github_repo_from_url(url: str | None) -> str | None:
@@ -42,6 +48,25 @@ def github_repo_from_url(url: str | None) -> str | None:
 def hn_item_id_from_url(url: str | None) -> int | None:
     match = HN_ITEM_RE.search(url or "")
     return int(match.group(1)) if match else None
+
+
+def huggingface_repo_from_url(url: str | None) -> str | None:
+    """从 huggingface.co/{owner}/{repo} 模型页 URL 识别仓库 id；保留路径（papers/blog 等）返回 None。"""
+    match = HF_REPO_RE.search(url or "")
+    if not match:
+        return None
+    owner, repo = match.group(1), match.group(2).removesuffix(".git")
+    if owner.lower() in _HF_RESERVED or not repo:
+        return None
+    return f"{owner}/{repo}"
+
+
+def reddit_post_from_url(url: str | None) -> tuple[str, str] | None:
+    """从 reddit.com/r/{sub}/comments/{id}/... 识别 (subreddit, post_id)。"""
+    match = REDDIT_POST_RE.search(url or "")
+    if not match:
+        return None
+    return match.group(1), match.group(2)
 
 
 def _recent_keys(db: Session, settings: Settings, article_ids: list[int]) -> set[tuple[int, str]]:
@@ -83,6 +108,8 @@ def capture_external_signals(
 
     github_count = 0
     hn_count = 0
+    hf_count = 0
+    reddit_count = 0
     skipped = 0
     failures: list[dict[str, Any]] = []
     for article in articles:
@@ -118,6 +145,53 @@ def capture_external_signals(
         elif item_id:
             skipped += 1
 
+        hf_repo = huggingface_repo_from_url(article.url)
+        if hf_repo and (int(article.id), "hf_likes") not in recent:
+            try:
+                resp = http.get(f"{HF_API}/{hf_repo}", headers={"Accept": "application/json", "User-Agent": settings.user_agent})
+                resp.raise_for_status()
+                data = resp.json() or {}
+                db.add(ExternalSignal(article_id=int(article.id), signal_type="hf_likes", value=int(data.get("likes") or 0)))
+                db.add(
+                    ExternalSignal(
+                        article_id=int(article.id), signal_type="hf_downloads", value=int(data.get("downloads") or 0)
+                    )
+                )
+                hf_count += 1
+            except Exception as exc:  # noqa: BLE001
+                failures.append(
+                    {"article_id": int(article.id), "signal": "huggingface", "error": f"{type(exc).__name__}: {exc}"[:200]}
+                )
+        elif hf_repo:
+            skipped += 1
+
+        reddit_post = reddit_post_from_url(article.url)
+        if reddit_post and (int(article.id), "reddit_score") not in recent:
+            subreddit, post_id = reddit_post
+            try:
+                resp = http.get(
+                    f"{REDDIT_API}/r/{subreddit}/comments/{post_id}.json?limit=1",
+                    headers={"Accept": "application/json", "User-Agent": settings.user_agent},
+                )
+                resp.raise_for_status()
+                payload = resp.json()
+                post = payload[0]["data"]["children"][0]["data"] if isinstance(payload, list) and payload else {}
+                db.add(ExternalSignal(article_id=int(article.id), signal_type="reddit_score", value=int(post.get("score") or 0)))
+                db.add(
+                    ExternalSignal(
+                        article_id=int(article.id),
+                        signal_type="reddit_comments",
+                        value=int(post.get("num_comments") or 0),
+                    )
+                )
+                reddit_count += 1
+            except Exception as exc:  # noqa: BLE001
+                failures.append(
+                    {"article_id": int(article.id), "signal": "reddit", "error": f"{type(exc).__name__}: {exc}"[:200]}
+                )
+        elif reddit_post:
+            skipped += 1
+
     db.commit()
     if own_client:
         http.close()
@@ -127,6 +201,8 @@ def capture_external_signals(
         "articles_scanned": len(articles),
         "github_captured": github_count,
         "hn_captured": hn_count,
+        "hf_captured": hf_count,
+        "reddit_captured": reddit_count,
         "skipped_recent": skipped,
         "failures": failures,
     }

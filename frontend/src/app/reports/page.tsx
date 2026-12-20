@@ -12,7 +12,7 @@ export default function ReportsPage() {
   const queryClient = useQueryClient();
   const query = useQuery({ queryKey: ["reports", status], queryFn: () => listReports({ status: status || undefined }) });
   const create = useMutation({
-    mutationFn: (type: "daily" | "weekly") => createReport(type),
+    mutationFn: (type: "daily" | "weekly" | "topic") => createReport(type),
     onSuccess: async (data) => {
       message.success(`已创建报告任务 run #${data.run_id}（状态 ${data.status}）`);
       await queryClient.invalidateQueries({ queryKey: ["reports"] });
@@ -30,7 +30,9 @@ export default function ReportsPage() {
       title: "类型",
       dataIndex: "report_type",
       width: 90,
-      render: (value: string) => <Tag color={value === "daily" ? "blue" : "purple"}>{value}</Tag>,
+      render: (value: string) => (
+        <Tag color={value === "daily" ? "blue" : value === "topic" ? "gold" : "purple"}>{value}</Tag>
+      ),
     },
     {
       title: "周期",
@@ -64,6 +66,9 @@ export default function ReportsPage() {
             </Button>
             <Button loading={create.isPending} onClick={() => create.mutate("weekly")}>
               生成周报
+            </Button>
+            <Button loading={create.isPending} onClick={() => create.mutate("topic")}>
+              生成专题报告
             </Button>
           </Space>
         </Space>

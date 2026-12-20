@@ -11,11 +11,11 @@
 
 | 项 | 状态 |
 |---|---|
-| 需求追踪矩阵（95 行） | ✅ 77 / 🟡 17 / ⬜ 1 |
-| 测试 | 333 passed（310 单元 + 23 DB 集成） |
+| 需求追踪矩阵（95 行） | ✅ 78 / 🟡 16 / ⬜ 1 |
+| 测试 | 350 passed（322 单元 + 28 DB 集成） |
 | 静态检查 | ruff 通过；前端 `typecheck` + `build` 通过（16 路由） |
 | CI | GitHub Actions 5 job；run `50058138820`、`50065857290` 常规 4 job success，可选 `llm-smoke` skipped |
-| 信源 | 启用 18 个（15 一期 + 3 政策）；18 源 fixtures |
+| 信源 | 配置 25 个（15 一期 + 3 政策 + 第四批 7 扩展）；25 源 fixtures；第四批健康 7/7 ok |
 | 认证 | JWT + Argon2id + admin/editor/viewer RBAC |
 | 成本 | `pricing_v2`、`cost_usd` 归集与 Langfuse `cost_details` |
 | 生产安全 | `docker-compose.prod.yml` scram-sha-256、启动安全门、`security_check.py` |
@@ -23,14 +23,14 @@
 
 ## 3. 已完成的关键交付
 
-- 采集与解析：18 源、robots/限速/UA、连续失败停用、L1~L3 去重、快照、站点选择器/编码/分页/Playwright 降级。
+- 采集与解析：25 源（含第四批 7 源）、robots/限速/UA、连续失败停用、L1~L3 去重、快照、站点选择器/编码/分页/Playwright 降级。
 - 分析与评分：粗筛、分类、忠实摘要+逐字证据、实体关系、`scoring_v1`、分块向量化、L4 多 chunk 判重。
 - 知识沉淀：事件归并、主题（含 BERTopic/TF-IDF 候选话题）、实体向量+LLM 合并、知识四状态、待证实规则。
 - 趋势：外部信号、`heat_v1` 每日指标、四类信号、证据化解读、周趋势。
 - 报告与审核：日报/周报/单条解读、重点推荐、编号引用、Reviewer（citation/dedup/fact）、人工审核发布。
 - 订阅与通知：四类目标、分数与频率闸门、站内/邮件/Webhook（HMAC + 重试）。
 - 平台：LangGraph 编排+检查点、Runtime Loop、Celery Beat 13 项、MCP 只读 5 工具、前端 16 路由、部署运维手册。
-- 阶段 4（2026-12-20）：快照保留期清理（TD-D11：维护任务每日 04:00 + CLI dry-run/执行）；订阅命中触发定向知识复核（TD-D24：`knowledge.reconcile_targets` + 定向 reconcile）。
+- 阶段 4（2026-12-20）：快照保留期清理（TD-D11：维护任务每日 04:00 + CLI dry-run/执行）；订阅命中触发定向知识复核（TD-D24：`knowledge.reconcile_targets` + 定向 reconcile）；第四批 7 信源（健康 7/7 ok + fixtures）；外部信号扩展 HF/Reddit（迁移 `0004_reddit_comments`）；知识冲突向量召回 + LLM 判定；专题报告 + LLM 编辑摘要。
 
 ## 4. 进行中 / 下一步
 
@@ -41,8 +41,8 @@
 | P1 | 阈值校准结论 | 在真实转载/同事件样本运行 `calibrate_thresholds.py`，人工确认后再改默认值 |
 | P1 | 生产部署演练 | 生产 compose + 安全自检 + 随机账号 + 备份恢复 |
 | P1 | 性能统计补样本（NFR-PERF-01） | 持续调度积累 ≥100 条样本后评估 P95 目标 |
-| P2 | 更多信源接入（TD-14 余项） | 按批健康检查 + fixtures |
-| P2 | 外部信号扩展、知识冲突召回、专题报告 | TD-D22 / TD-D23 / TD-04 |
+| P2 | 更多信源接入（TD-14 余项） | 继续按批健康检查 + fixtures；VentureBeat AI 因 429 暂缓重试 |
+| P2 | 其余外部信号与日报/周报 LLM 编辑视角 | `arxiv_citations` 等未实现；专题报告已完成，日报/周报保持确定性模板 |
 
 ## 5. 已知限制（摘要）
 

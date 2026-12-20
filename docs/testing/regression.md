@@ -17,6 +17,7 @@
 - [ ] `pytest tests/unit/test_collector.py tests/unit/test_source_fixtures.py tests/unit/test_url.py tests/unit/test_robots_rules.py tests/unit/test_github_api_check.py`
 - [ ] `pytest tests/integration/test_collector_db.py`（DB，L1/L2 去重、失败停用）
 - [ ] 新信源/选择器变更：`scripts/source_healthcheck.py`（含 `structure_changed`）并更新 `docs/source-health-report*.json`
+- [ ] 新信源 fixtures 同步（`backend/tests/fixtures/sources/`）；批量接入检查 `--include-batch2` 与健康报告
 - [ ] 不降低 robots/限速/UA/停用阈值等合规配置
 
 ### 1.2 分析与评分（Analyst / 评分 / 证据）
@@ -27,13 +28,15 @@
 
 ### 1.3 知识 / 事件 / 主题 / 检索问答
 - [ ] `pytest tests/unit/test_knowledge_utils.py tests/unit/test_phase1_utils.py tests/unit/test_topic_discovery.py`
-- [ ] `pytest tests/integration/test_phase1_db.py tests/integration/test_phase2_db.py tests/integration/test_quality_baseline_db.py`
+- [ ] `pytest tests/integration/test_phase1_db.py tests/integration/test_phase2_db.py tests/integration/test_quality_baseline_db.py tests/integration/test_knowledge_conflict_db.py`
 - [ ] 评估：`eval_regression.py --task qa`、`--task dedup`、`--task entity_extraction`
 - [ ] 手工/集成确认：无引用的知识条目不会入库；T3/T4 事件不写事实类知识；向量不可用时检索降级 `vector_ok=false`
 
 ### 1.4 趋势与报告 / 审核
 - [ ] `pytest tests/unit/test_heat.py tests/unit/test_trend_utils.py tests/unit/test_interpretation.py tests/unit/test_report_insights.py tests/unit/test_external_signals.py`
-- [ ] `pytest tests/integration/test_phase2_db.py`
+- [ ] `pytest tests/integration/test_phase2_db.py tests/integration/test_topic_report_db.py`
+- [ ] 外部信号（GitHub/HN/HF/Reddit）URL 解析见 `tests/unit/test_external_signals.py`；采集集成测试见 `test_phase2_db.py`
+- [ ] 专题报告：确认编辑摘要 `[n]` 有效/降级模板、时间线与对比表、`report_citations` 对应
 - [ ] 热度公式/信号参数变更：递增 `HEAT_FORMULA_VERSION` / `DETECTOR_VERSION`，更新 `docs/decisions/` 或变更文档
 - [ ] 解读/报告变更：确认 `[n]` 引用与 `report_citations` 一致、证据校验、待证实规则、模板降级路径
 - [ ] 报告发布仍需人工审核（`report_auto_publish=false`）

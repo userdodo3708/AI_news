@@ -276,6 +276,110 @@ MVP_SOURCES: list[dict] = [
 ]
 
 
+# 第四批扩展信源（sources.md 非 MVP 条目，T1/T2/T4 各取一批）；默认不写入，需 --include-batch2
+# 规则：入口与抓取方式均取自 sources.md；未通过健康检查保持停用。
+BATCH2_SOURCES: list[dict] = [
+    {
+        "key": "google_research_blog",
+        "name": "Google Research Blog",
+        "source_type": "official_blog",
+        "homepage_url": "https://research.google/blog/",
+        "feed_url": None,
+        "fetch_method": "rss",
+        "language": "en",
+        "credibility_tier": 1,
+        "source_weight": 1.0,
+        "fetch_interval_minutes": 60,
+        "store_full_text": False,
+        "config": {"fallback_fetch_method": "html"},
+    },
+    {
+        "key": "microsoft_research_blog",
+        "name": "Microsoft Research Blog",
+        "source_type": "official_blog",
+        "homepage_url": "https://www.microsoft.com/en-us/research/blog/",
+        "feed_url": None,
+        "fetch_method": "rss",
+        "language": "en",
+        "credibility_tier": 1,
+        "source_weight": 1.0,
+        "fetch_interval_minutes": 120,
+        "store_full_text": False,
+        "config": {"fallback_fetch_method": "html"},
+    },
+    {
+        "key": "qwen_blog",
+        "name": "Qwen Blog",
+        "source_type": "official_blog",
+        "homepage_url": "https://qwenlm.github.io/blog/",
+        "feed_url": None,
+        "fetch_method": "rss",
+        "language": "en",
+        "credibility_tier": 1,
+        "source_weight": 1.0,
+        "fetch_interval_minutes": 120,
+        "store_full_text": False,
+        "config": {"fallback_fetch_method": "html"},
+    },
+    {
+        "key": "the_verge_ai",
+        "name": "The Verge AI",
+        "source_type": "media",
+        "homepage_url": "https://www.theverge.com/ai-artificial-intelligence",
+        "feed_url": None,
+        "fetch_method": "rss",
+        "language": "en",
+        "credibility_tier": 2,
+        "source_weight": 0.7,
+        "fetch_interval_minutes": 60,
+        "store_full_text": False,
+        "config": {"fallback_fetch_method": "html"},
+    },
+    {
+        "key": "mit_tech_review_ai",
+        "name": "MIT Technology Review AI",
+        "source_type": "media",
+        "homepage_url": "https://www.technologyreview.com/topic/artificial-intelligence/",
+        "feed_url": None,
+        "fetch_method": "rss",
+        "language": "en",
+        "credibility_tier": 2,
+        "source_weight": 0.7,
+        "fetch_interval_minutes": 120,
+        "store_full_text": False,
+        "config": {"fallback_fetch_method": "html"},
+    },
+    {
+        "key": "latent_space",
+        "name": "Latent Space",
+        "source_type": "newsletter",
+        "homepage_url": "https://www.latent.space/",
+        "feed_url": None,
+        "fetch_method": "rss",
+        "language": "en",
+        "credibility_tier": 4,
+        "source_weight": 0.4,
+        "fetch_interval_minutes": 1440,
+        "store_full_text": False,
+        "config": {"fallback_fetch_method": "html"},
+    },
+    {
+        "key": "lilianweng_blog",
+        "name": "Lil'Log",
+        "source_type": "newsletter",
+        "homepage_url": "https://lilianweng.github.io/",
+        "feed_url": None,
+        "fetch_method": "rss",
+        "language": "en",
+        "credibility_tier": 4,
+        "source_weight": 0.4,
+        "fetch_interval_minutes": 10080,
+        "store_full_text": False,
+        "config": {"fallback_fetch_method": "html"},
+    },
+]
+
+
 # 三期政策与监管信源（sources.md 第六节）；默认不写入，需 --include-policy
 POLICY_SOURCES: list[dict] = [
     {
@@ -363,6 +467,11 @@ def main() -> int:
         help="同时写入三期政策/监管信源（sources.md 第六节）",
     )
     parser.add_argument(
+        "--include-batch2",
+        action="store_true",
+        help="同时写入第四批扩展信源（sources.md 非 MVP 条目，BATCH2_SOURCES）",
+    )
+    parser.add_argument(
         "--update-existing",
         action="store_true",
         help="已存在的同名信源按种子定义更新（含配置/抓取方式；enabled 按健康报告重算）",
@@ -377,7 +486,11 @@ def main() -> int:
     if len(MVP_SOURCES) != 15:
         print(f"ERROR: MVP 信源数量应为 15，当前 {len(MVP_SOURCES)}", file=sys.stderr)
         return 1
-    seed_list = [*MVP_SOURCES, *(POLICY_SOURCES if args.include_policy else [])]
+    seed_list = [
+        *MVP_SOURCES,
+        *(POLICY_SOURCES if args.include_policy else []),
+        *(BATCH2_SOURCES if args.include_batch2 else []),
+    ]
 
     enabled_keys: set[str] | None = None
     reported_keys: set[str] = set()

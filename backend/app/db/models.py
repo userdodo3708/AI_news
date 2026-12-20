@@ -348,7 +348,7 @@ class ExternalSignal(Base):
     __table_args__ = (
         CheckConstraint(
             "signal_type IN ('github_stars','github_forks','hn_points','hn_comments',"
-            "'reddit_score','hf_likes','hf_downloads','arxiv_citations')",
+            "'reddit_score','reddit_comments','hf_likes','hf_downloads','arxiv_citations')",
             name="signal_type_valid",
         ),
         CheckConstraint("entity_id IS NOT NULL OR article_id IS NOT NULL", name="signal_target_present"),

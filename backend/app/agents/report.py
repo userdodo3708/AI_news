@@ -38,6 +38,10 @@ from app.db.models import (
     TrendSignal,
 )
 from app.prompts.report import PROMPT_VERSION as INTERPRET_PROMPT_VERSION
+from app.prompts.report import (
+    TOPIC_EDITOR_PROMPT_VERSION,
+    TOPIC_EDITOR_SYSTEM,
+)
 from app.runtime.context import AgentContext
 from app.runtime.errors import AgentError, AgentNotImplementedError
 from app.runtime.recorder import record_step
@@ -102,6 +106,8 @@ def resolve_period(report_type: str, params: dict[str, Any], tz_name: str = "Asi
         return start, end
     if report_type == "weekly":
         return today - timedelta(days=6), today
+    if report_type == "topic":
+        return today - timedelta(days=13), today
     if report_type == "daily":
         return today, today
     return start or today, end or today
@@ -139,6 +145,68 @@ def find_article_interpretation_report(
     return db.scalar(stmt.order_by(Report.id.desc()).limit(1))
 
 
+def _render_topic_report(
+    start: date,
+    end: date,
+    items: list[ReportArticle],
+    *,
+    focus: str | None = None,
+    editorial: str | None = None,
+) -> tuple[str, str, list[ReportArticle]]:
+    """专题报告模板：编辑摘要（LLM 或模板降级）+ 时间线 + 对比表 + 待证实 + 引用列表。"""
+    label = (focus or "专题").strip() or "专题"
+    title = f"AI Radar 专题报告｜{label}｜{start.isoformat()} ~ {end.isoformat()}"
+    if not items:
+        return title, f"# {title}\n\n本期没有达到分数阈值的相关资讯。\n", []
+    ref_map = {item.article_id: idx for idx, item in enumerate(items, start=1)}
+    unverified = [item for item in items if item.credibility_tier >= 3]
+    lines = [
+        f"# {title}",
+        "",
+        f"> 专题：{label}；覆盖 {len(items)} 篇已分析资讯（周期 {start.isoformat()} ~ {end.isoformat()}）。",
+        "",
+        "## 编辑摘要",
+        "",
+    ]
+    if editorial and editorial.strip():
+        lines.append(editorial.strip())
+    else:
+        top = items[0]
+        lines.append(f"本期共收录 {len(items)} 篇相关资讯，其中《{top.title}》评分最高[{ref_map[top.article_id]}]。")
+    lines.extend(["", "## 时间线", ""])
+    timeline = sorted(items, key=lambda i: (i.published_at or date.min, i.article_id))
+    for item in timeline:
+        when = item.published_at.isoformat() if item.published_at else "日期未知"
+        lines.append(
+            f"- **{when}** — [{item.title}]({item.url})（{item.source_name}，T{item.credibility_tier}，"
+            f"{item.final_score:.2f} 分）[{ref_map[item.article_id]}]"
+        )
+    lines.extend(["", "## 对比与观察", "", "| 引用 | 标题 | 来源 | 分类 | 评分 | 要点 |", "|---|---|---|---|---|---|"])
+    for item in items:
+        summary = (item.summary or "").replace("\n", " ").replace("|", "/").strip()[:120]
+        lines.append(
+            f"| [{ref_map[item.article_id]}] | [{item.title}]({item.url}) | {item.source_name}（T{item.credibility_tier}） | "
+            f"{CATEGORY_LABELS.get(item.category, item.category)} | {item.final_score:.2f} | {summary} |"
+        )
+    lines.append("")
+    if unverified:
+        lines.extend(["## 待证实", "", "> 以下资讯仅有 T3/T4 来源，尚未获得一手来源交叉印证，请谨慎引用。", ""])
+        for item in unverified:
+            lines.append(
+                f"- [{item.title}]({item.url})（{item.source_name}，T{item.credibility_tier}）[{ref_map[item.article_id]}]"
+            )
+        lines.append("")
+    lines.extend(["## 引用列表", ""])
+    for item in items:
+        published = item.published_at.isoformat() if item.published_at else "日期未知"
+        lines.append(
+            f"[{ref_map[item.article_id]}] [{item.title}]({item.url}) — {item.source_name}"
+            f"（T{item.credibility_tier}）— {published}"
+        )
+    lines.append("")
+    return title, "\n".join(lines), items
+
+
 def render_report(
     report_type: str,
     start: date,
@@ -147,8 +215,12 @@ def render_report(
     *,
     trends: list[dict[str, Any]] | None = None,
     knowledge: list[dict[str, Any]] | None = None,
+    focus: str | None = None,
+    editorial: str | None = None,
 ) -> tuple[str, str, list[ReportArticle]]:
     """渲染 Markdown；返回 (标题, 正文, 引用文章列表)。"""
+    if report_type == "topic":
+        return _render_topic_report(start, end, items, focus=focus, editorial=editorial)
     label = REPORT_TYPE_LABELS.get(report_type, "报告")
     if report_type == "daily":
         title = f"AI Radar 每日简报｜{start.isoformat()}"
@@ -268,8 +340,12 @@ class ReportAgent:
         min_score = float(params.get("min_score") or 40)
         topic_id = params.get("topic_id")
         topic_id = int(topic_id) if topic_id else None
+        focus = str(params.get("focus") or "").strip()
+        topic = db.get(Topic, topic_id) if topic_id else None
+        topic_name = topic.name if topic is not None else None
 
-        rows = self._select_articles(db, start, end, min_score, topic_id)
+        focus_filter = focus if (report_type == "topic" and topic_id is None) else None
+        rows = self._select_articles(db, start, end, min_score, topic_id, focus_filter)
         items = [
             ReportArticle(
                 article_id=int(article.id),
@@ -284,7 +360,16 @@ class ReportAgent:
             )
             for article, source in rows
         ]
-        title, content, cited = self._render(db, report_type, start, end, items)
+        editorial_meta: dict[str, Any] = {"method": "template", "model_version": None, "prompt_version": None}
+        if report_type == "topic":
+            editorial, editorial_meta = self._topic_editorial(
+                ctx, db, items, focus or topic_name or "专题", topic_name
+            )
+            title, content, cited = render_report(
+                "topic", start, end, items, focus=focus or topic_name, editorial=editorial
+            )
+        else:
+            title, content, cited = self._render(db, report_type, start, end, items)
 
         report = db.scalar(
             select(Report)
@@ -338,6 +423,7 @@ class ReportAgent:
                 "status": report.status,
                 "articles": len(items),
                 "citations": len(cited),
+                "editorial_method": editorial_meta.get("method"),
             },
         )
         ctx.step_no += 1
@@ -361,9 +447,11 @@ class ReportAgent:
                     "citations": len(cited),
                     "articles": len(items),
                     "dangling_citations": 0,
-                    "generation_method": "template",
-                    "model_version": None,
-                    "prompt_version": None,
+                    "generation_method": "llm_editorial"
+                    if editorial_meta.get("method") == "llm"
+                    else "template",
+                    "model_version": editorial_meta.get("model_version"),
+                    "prompt_version": editorial_meta.get("prompt_version"),
                     "requires_human_review": True,
                 },
             ).end()
@@ -376,6 +464,7 @@ class ReportAgent:
             "articles": len(items),
             "citations": len(cited),
             "title": report.title,
+            "editorial_method": editorial_meta.get("method"),
         }
 
     def _render(
@@ -483,8 +572,110 @@ class ReportAgent:
         ]
         return [*items, *sorted(extras, key=lambda a: a.final_score, reverse=True)]
 
+    def _topic_editorial(
+        self,
+        ctx: AgentContext,
+        db: Session,
+        items: list[ReportArticle],
+        focus: str,
+        topic_name: str | None,
+    ) -> tuple[str, dict[str, Any]]:
+        """专题报告编辑摘要：强模型只依据编号材料生成并校验 [n] 引用；失败或不可用降级模板。"""
+        meta: dict[str, Any] = {"method": "template", "model_version": None, "prompt_version": None}
+        if not items:
+            return "本期没有达到分数阈值的相关资讯。", meta
+        categories = sorted({CATEGORY_LABELS.get(item.category, item.category) for item in items})
+        dates = sorted(item.published_at for item in items if item.published_at)
+        span = f"{dates[0].isoformat()} 至 {dates[-1].isoformat()}" if dates else "日期未知"
+        top = items[0]
+        fallback = (
+            f"本期专题「{focus}」共收录 {len(items)} 篇相关资讯（{span}），"
+            f"覆盖{'、'.join(categories[:4])}等方向；其中《{top.title}》评分最高[1]。"
+        )
+        available = getattr(self.llm, "available", None)
+        if available is None or not available("strong"):
+            return fallback, meta
+        lines = [f"专题：{focus}" + (f"（主题：{topic_name}）" if topic_name else ""), "材料："]
+        for idx, item in enumerate(items, start=1):
+            lines.append(
+                f"[{idx}] {item.title}｜{item.source_name}（T{item.credibility_tier}）｜"
+                f"{item.published_at.isoformat() if item.published_at else '日期未知'}｜"
+                f"评分 {item.final_score:.2f}｜{CATEGORY_LABELS.get(item.category, item.category)}｜"
+                f"{item.summary.strip()[:400]}"
+            )
+        messages = [
+            {"role": "system", "content": TOPIC_EDITOR_SYSTEM},
+            {"role": "user", "content": "\n".join(lines)},
+        ]
+        started = time.perf_counter()
+        try:
+            resp = self.llm.chat("strong", messages, max_tokens=400, temperature=0.2)
+        except LLMError as exc:
+            record_step(
+                db,
+                ctx.run_id,
+                agent_name="report",
+                tool_name="topic_editorial",
+                status="error",
+                error=str(exc)[:500],
+                latency_ms=int((time.perf_counter() - started) * 1000),
+            )
+            ctx.step_no += 1
+            meta["prompt_version"] = TOPIC_EDITOR_PROMPT_VERSION
+            return fallback, meta
+        latency_ms = int((time.perf_counter() - started) * 1000)
+        ctx.tokens_used += resp.tokens_in + resp.tokens_out
+        text = (resp.text or "").strip()
+        if text.startswith("```"):
+            text = re.sub(r"^```[a-zA-Z]*\s*", "", text)
+            text = re.sub(r"\s*```$", "", text).strip()
+        refs = [int(n) for n in re.findall(r"\[(\d+)\]", text)]
+        valid = bool(text) and len(text) <= 1200 and bool(refs) and all(1 <= n <= len(items) for n in refs)
+        if not valid:
+            record_step(
+                db,
+                ctx.run_id,
+                agent_name="report",
+                tool_name="topic_editorial",
+                input={"focus": focus, "articles": len(items)},
+                output={"refs": refs, "chars": len(text)},
+                tokens_in=resp.tokens_in,
+                tokens_out=resp.tokens_out,
+                latency_ms=latency_ms,
+                status="error",
+                error="编辑摘要引用编号非法或为空，已降级模板",
+                cost_usd=resp.cost_usd,
+            )
+            ctx.step_no += 1
+            meta["prompt_version"] = TOPIC_EDITOR_PROMPT_VERSION
+            return fallback, meta
+        record_step(
+            db,
+            ctx.run_id,
+            agent_name="report",
+            tool_name="topic_editorial",
+            input={"focus": focus, "articles": len(items)},
+            output={"refs": refs, "chars": len(text)},
+            tokens_in=resp.tokens_in,
+            tokens_out=resp.tokens_out,
+            latency_ms=latency_ms,
+            cost_usd=resp.cost_usd,
+        )
+        ctx.step_no += 1
+        return text, {
+            "method": "llm",
+            "model_version": getattr(resp, "model", None),
+            "prompt_version": TOPIC_EDITOR_PROMPT_VERSION,
+        }
+
     def _select_articles(
-        self, db: Session, start: date, end: date, min_score: float, topic_id: int | None
+        self,
+        db: Session,
+        start: date,
+        end: date,
+        min_score: float,
+        topic_id: int | None,
+        focus: str | None = None,
     ) -> list[tuple[Article, Source]]:
         tz = ZoneInfo(self.settings.app_timezone)
         start_dt = datetime.combine(start, dtime.min, tzinfo=tz).astimezone(UTC)
@@ -507,6 +698,15 @@ class ReportAgent:
         if topic_id:
             stmt = stmt.where(
                 Article.id.in_(select(ArticleTopic.article_id).where(ArticleTopic.topic_id == topic_id))
+            )
+        if focus:
+            pattern = f"%{focus[:100]}%"
+            stmt = stmt.where(
+                or_(
+                    Article.title.ilike(pattern),
+                    Article.summary.ilike(pattern),
+                    Article.summary_zh.ilike(pattern),
+                )
             )
         return [(row[0], row[1]) for row in db.execute(stmt).all()]
 

@@ -82,6 +82,10 @@ active/NNN-slug  ──► completed/NNN-slug   （验收通过）
 | [008](completed/008-docs-structure-normalization/proposal.md) | docs-structure-normalization | 2026-12-19 | 文档结构规范化：docs/plans/changes 分层治理与约束边界 |
 | [009](completed/009-snapshot-retention-cleanup/proposal.md) | snapshot-retention-cleanup | 2026-12-20 | 快照保留期清理（TD-D11）：删除语义、维护任务/Beat/脚本、dry-run 与审计 |
 | [010](completed/010-subscription-targeted-reconcile/proposal.md) | subscription-targeted-reconcile | 2026-12-20 | 订阅命中触发定向知识复核（TD-D24）：目标传递、任务注入与定向 reconcile |
+| [011](completed/011-more-sources-batch2/proposal.md) | more-sources-batch2 | 2026-12-20 | 第四批 7 个扩展信源接入（TD-14 余项）：健康检查、fixtures、seed |
+| [012](completed/012-external-signals-expansion/proposal.md) | external-signals-expansion | 2026-12-20 | 外部信号扩展 HF/Reddit（TD-D22）与迁移 `0004_reddit_comments` |
+| [013](completed/013-knowledge-conflict-recall/proposal.md) | knowledge-conflict-recall | 2026-12-20 | 知识冲突向量召回 + LLM 判定（TD-D23） |
+| [014](completed/014-topic-report/proposal.md) | topic-report | 2026-12-20 | 专题报告模板与 LLM 编辑摘要（TD-04） |
 
 ## 7. 模板
 

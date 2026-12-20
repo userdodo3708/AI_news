@@ -59,4 +59,4 @@ Agent 需在真实信源与真实模型下端到端完成整个流程。
 | v2.0（二期） | Knowledge Agent、事件与知识四状态、Trend Agent、趋势看板、周报深化、单条解读与重点推荐、评估扩展、候选话题发现 | [v2.0.md](v2.0.md) |
 | v3.0（三期） | 订阅与通知、实体/主题图谱、3 个政策信源、MCP Server、部署运维手册、P1 上线前收口与质量基线 | [v3.0.md](v3.0.md) |
 
-当前需求追踪矩阵（95 行）：**✅ 77 / 🟡 17 / ⬜ 1 / ⏸ 0**（2026-12-20，v3.10）。详见 [traceability-matrix.md](traceability-matrix.md)。
+当前需求追踪矩阵（95 行）：**✅ 78 / 🟡 16 / ⬜ 1 / ⏸ 0**（2026-12-20，v3.11）。详见 [traceability-matrix.md](traceability-matrix.md)。
