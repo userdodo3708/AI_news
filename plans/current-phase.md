@@ -14,7 +14,7 @@
 | 需求追踪矩阵（95 行） | ✅ 78 / 🟡 16 / ⬜ 1 |
 | 测试 | 350 passed（322 单元 + 28 DB 集成） |
 | 静态检查 | ruff 通过；前端 `typecheck` + `build` 通过（16 路由） |
-| CI | GitHub Actions 5 job；run `50058138820`、`50065857290` 常规 4 job success，可选 `llm-smoke` skipped |
+| CI | GitHub Actions 5 job；最新 run `50632241676`（2026-12-20，350 passed + 前端构建 + compose 校验）常规 4 job success，可选 `llm-smoke` skipped |
 | 信源 | 配置 25 个（15 一期 + 3 政策 + 第四批 7 扩展）；25 源 fixtures；第四批健康 7/7 ok |
 | 认证 | JWT + Argon2id + admin/editor/viewer RBAC |
 | 成本 | `pricing_v2`、`cost_usd` 归集与 Langfuse `cost_details` |
@@ -29,7 +29,7 @@
 - 趋势：外部信号、`heat_v1` 每日指标、四类信号、证据化解读、周趋势。
 - 报告与审核：日报/周报/单条解读、重点推荐、编号引用、Reviewer（citation/dedup/fact）、人工审核发布。
 - 订阅与通知：四类目标、分数与频率闸门、站内/邮件/Webhook（HMAC + 重试）。
-- 平台：LangGraph 编排+检查点、Runtime Loop、Celery Beat 13 项、MCP 只读 5 工具、前端 16 路由、部署运维手册。
+- 平台：LangGraph 编排+检查点、Runtime Loop、Celery Beat 13 项、MCP 只读 5 工具、前端 16 路由、部署运维手册；前端容器镜像 `ai-radar-frontend:latest` 已实测构建（2026-12-20）。
 - 阶段 4（2026-12-20）：快照保留期清理（TD-D11：维护任务每日 04:00 + CLI dry-run/执行）；订阅命中触发定向知识复核（TD-D24：`knowledge.reconcile_targets` + 定向 reconcile）；第四批 7 信源（健康 7/7 ok + fixtures）；外部信号扩展 HF/Reddit（迁移 `0004_reddit_comments`）；知识冲突向量召回 + LLM 判定；专题报告 + LLM 编辑摘要。
 
 ## 4. 进行中 / 下一步
@@ -48,7 +48,6 @@
 
 - 本地 PG 为 trust；生产需 `docker-compose.prod.yml` + 强密码。
 - 开发默认账号 `admin` / `user001` 密码 `123456`（生产不会生成弱密码）。
-- 前端 Docker 镜像未实测构建。
 - 读接口公开，写接口/审核/发布/订阅通知/问答需登录。
 - `/qa?stream=true` 为整段 delta 非 token 级；成本为保守上限估算；单篇预算非硬中断。
 - Embedding 换模型/路径必须 `reindex_embeddings.py`。

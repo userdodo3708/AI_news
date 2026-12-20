@@ -66,7 +66,7 @@ npm run typecheck
 npm run build
 ```
 
-CI `frontend` job 执行 typecheck + build；Docker 镜像见 `deploy/Dockerfile.frontend`（本地构建受网络限制未实测）。
+CI `frontend` job 执行 typecheck + build；Docker 镜像见 `deploy/Dockerfile.frontend`，2026-12-20 已实测 `docker compose --profile frontend build frontend` 成功并用 `ai-radar-frontend:latest` 启动容器访问 `/` 返回 HTTP 200。
 
 ## 6. 扩展约定
 

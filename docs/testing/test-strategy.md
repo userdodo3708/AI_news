@@ -1,6 +1,6 @@
 # 测试策略（Test Strategy）
 
-> 需求依据：NFR-TEST-01、NFR-QUAL-01、NFR-REL-01、FR-QA-01~04；计划基线：`plans/archive/development-plan-v0.5.md` §13。当前基线：**350 passed（322 单元 + 28 DB 集成）**，ruff、前端 typecheck/build 通过，CI run `50065857290`。
+> 需求依据：NFR-TEST-01、NFR-QUAL-01、NFR-REL-01、FR-QA-01~04；计划基线：`plans/archive/development-plan-v0.5.md` §13。当前基线：**350 passed（322 单元 + 28 DB 集成）**，ruff、前端 typecheck/build 通过，CI 最新实跑 run `50632241676`（2026-12-20，350 passed）。
 
 ## 1. 测试金字塔
 
