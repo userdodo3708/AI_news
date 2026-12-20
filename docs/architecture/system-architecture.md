@@ -16,7 +16,7 @@
 │         app/agents/{collector,analyst,knowledge,trend,report,reviewer} │
 │         app/collectors/*  app/pipeline/*  app/prompts/*        │
 ├──────────────────────────────────────────────────────────────┤
-│ 异步层  app/workers（Celery 队列 + Beat 12 项调度）            │
+│ 异步层  app/workers（Celery 队列 + Beat 13 项调度）            │
 ├──────────────────────────────────────────────────────────────┤
 │ 数据层  PostgreSQL 16 + pgvector  |  Redis  |  S3/MinIO        │
 ├──────────────────────────────────────────────────────────────┤
@@ -65,7 +65,7 @@ POST /api/v1/runs {goal}
 ## 4. 异步任务与调度
 
 - 队列：`orchestration`、`collect`、`analyze`、`knowledge`、`trend`、`report`、`maintenance`。
-- Beat 12 项：信源派发、知识入库、指标、信号、外部信号、知识复核、话题发现、日报、周趋势、周报、订阅匹配、通知投递（详见 [async-tasks.md](module-design/async-tasks.md)）。
+- Beat 13 项：信源派发、知识入库、指标、信号、外部信号、知识复核、话题发现、日报、周趋势、周报、订阅匹配、通知投递、快照保留期清理（详见 [async-tasks.md](module-design/async-tasks.md)）。
 - 幂等：`agent_run_id`、`raw_documents.url_hash` 唯一、`(run_id, step_no)` 唯一、Redis 采集锁、指标主键 upsert。
 
 ## 5. 数据一致性要点

@@ -80,6 +80,8 @@ active/NNN-slug  ──► completed/NNN-slug   （验收通过）
 | [006](completed/006-cost-pricing-and-release-hardening/README.md) | cost-pricing-and-release-hardening | 2026-12-17 | 单价表与 cost_usd、默认密码治理、评估 CI 门禁、生产安全认证 |
 | [007](completed/007-p1-quality-baseline/README.md) | p1-quality-baseline | 2026-12-17 | 信源样本/Playwright、评估金标流程、多 chunk 判重、实体向量合并、话题发现与阈值校准 |
 | [008](completed/008-docs-structure-normalization/proposal.md) | docs-structure-normalization | 2026-12-19 | 文档结构规范化：docs/plans/changes 分层治理与约束边界 |
+| [009](completed/009-snapshot-retention-cleanup/proposal.md) | snapshot-retention-cleanup | 2026-12-20 | 快照保留期清理（TD-D11）：删除语义、维护任务/Beat/脚本、dry-run 与审计 |
+| [010](completed/010-subscription-targeted-reconcile/proposal.md) | subscription-targeted-reconcile | 2026-12-20 | 订阅命中触发定向知识复核（TD-D24）：目标传递、任务注入与定向 reconcile |
 
 ## 7. 模板
 

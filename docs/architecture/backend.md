@@ -30,8 +30,8 @@
 | `app/collectors/` | RSS/HTML/GitHub API/Playwright 适配器、robots、限速、站点选择器、外部信号 | `adapters.py`、`service.py`、`html_extract.py`、`render.py`、`external.py` |
 | `app/pipeline/` | URL 规范化、SimHash/多 chunk 判重、分块、jieba 分词、逐字证据校验 | `url.py`、`dedup.py`、`chunking.py`、`tokenizer.py`、`evidence.py` |
 | `app/prompts/` | 版本化提示词 | `analyst.py`、`knowledge.py`、`trend.py`、`report.py` |
-| `app/services/` | 领域服务 | `search.py`、`scoring.py`、`heat.py`、`trends.py`、`topic_discovery.py`、`subscriptions.py`、`interpretation.py`、`recommendations.py`、`evaluation.py`、`perf.py`、`pricing.py`、`users.py`、`runs.py`、`alerts.py` |
-| `app/workers/` | Celery 应用、队列、Beat 调度、任务模块 | `celery_app.py`、`tasks/{orchestration,collect,analyze,knowledge,trend,report,subscriptions}.py` |
+| `app/services/` | 领域服务 | `search.py`、`scoring.py`、`heat.py`、`trends.py`、`topic_discovery.py`、`subscriptions.py`、`interpretation.py`、`recommendations.py`、`evaluation.py`、`perf.py`、`pricing.py`、`users.py`、`runs.py`、`alerts.py`、`maintenance.py`（快照保留期清理） |
+| `app/workers/` | Celery 应用、队列、Beat 调度、任务模块 | `celery_app.py`、`tasks/{orchestration,collect,analyze,knowledge,trend,report,subscriptions,maintenance}.py` |
 | `app/mcp/` | MCP Server（5 个只读工具） | `server.py` |
 | `backend/scripts/` | 运维与评估脚本（对应规范中的 `scripts/`） | `init_db.py`、`seed_sources.py`、`source_healthcheck.py`、`eval_regression.py`、`security_check.py` 等 |
 | `backend/tests/` | 单元与 DB 集成测试（对应规范中的 `tests/`） | `unit/`、`integration/`、`fixtures/sources/` |

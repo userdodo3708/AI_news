@@ -29,5 +29,5 @@
 
 ## 遗留
 
-- 订阅命中未触发定向 `knowledge.reconcile`（FR-SUB-03 🟡 / TD-D24）。
+- ~~订阅命中未触发定向 `knowledge.reconcile`（FR-SUB-03 🟡 / TD-D24）~~ → 2026-12-20 关闭（见 [011-subscription-targeted-reconcile.md](011-subscription-targeted-reconcile.md)）。
 - 通知 payload 动态拼装未持久化；无用户级静音时段；Webhook 地址/密钥为全局配置。

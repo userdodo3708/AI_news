@@ -141,7 +141,18 @@ python scripts/calibrate_thresholds.py --task dedup --dry-run --json
 | 候选话题发现 | 02:30 | `discover-topics`（BERTopic 优先，缺依赖回退 TF-IDF） |
 | 每日简报 / 周报 | 07:30 / 周一 07:30 | `daily-brief`、`weekly-report` |
 | 周趋势 | 周一 07:00 | `weekly-trends` |
-| 订阅匹配 / 通知投递 | 每 10 分钟 / 每 2 分钟 | `match-subscriptions`、`deliver-notifications` |
+| 订阅匹配 / 通知投递 | 每 10 分钟 / 每 2 分钟 | `match-subscriptions`、`deliver-notifications`（新通知触发 `knowledge.reconcile_targets`） |
+| 快照保留期清理 | 每日 04:00 | `cleanup-snapshots`（按 `S3_SNAPSHOT_RETENTION_DAYS` 清理内部快照并写 `raw_meta.snapshot_cleanup` 审计） |
+
+快照清理手动演练/执行（注意宿主机运行需覆盖 `--database-url` 指向 localhost）：
+
+```bash
+cd backend
+# 预演：只列出超期候选，不删除对象、不写库
+.venv/Scripts/python.exe scripts/cleanup_snapshots.py --dry-run --json --database-url "postgresql+psycopg://airadar@localhost:5432/airadar"
+# 执行清理（默认 limit=500；--retention-days N 可临时覆盖保留天数）
+.venv/Scripts/python.exe scripts/cleanup_snapshots.py --limit 500 --database-url "postgresql+psycopg://airadar@localhost:5432/airadar"
+```
 
 查看调度：`docker exec ai-radar-beat-1 python -c "from app.workers.celery_app import celery_app; print(sorted(celery_app.conf.beat_schedule))"`
 
@@ -165,7 +176,7 @@ docker exec ai-radar-postgres-1 pg_dump -U airadar airadar > backup_$(date +%F).
 docker exec -i ai-radar-postgres-1 psql -U airadar -d airadar < backup_2026-12-16.sql
 ```
 
-对象存储快照为内部使用、可重采集；`S3_BUCKET` 按需备份。Redis 仅存 Celery 队列，不做持久化依赖。
+对象存储快照为内部使用、可重采集，并按 `S3_SNAPSHOT_RETENTION_DAYS`（默认 180 天）由 `cleanup-snapshots` 清理；删除成功后清空 `raw_documents.snapshot_path` 并写 `raw_meta.snapshot_cleanup` 审计；`S3_BUCKET` 按需备份。Redis 仅存 Celery 队列，不做持久化依赖。
 
 ## 8. 常见故障
 
@@ -178,6 +189,7 @@ docker exec -i ai-radar-postgres-1 psql -U airadar -d airadar < backup_2026-12-1
 | 报告空/引用异常 | 检查 `report_citations` 与 `reviews`；LLM 事实核查失败会记录 skipped 而不阻断 |
 | 趋势无信号 | 数据天数不足（emerging 需近 7 天 ≥3 个事件）；确认 Beat 指标/检测任务已运行 |
 | 通知一直 failed | 检查 SMTP/Webhook 配置；失败达 `NOTIFICATION_MAX_ATTEMPTS` 后需人工重试（重置 `attempt_count` 或重新匹配） |
+| 快照清理失败/积压 | 检查 `S3_*` 配置与 MinIO 连通；失败文档保留 `snapshot_path` 下次重试；用 `scripts/cleanup_snapshots.py --dry-run` 核对候选 |
 | API 404（新接口） | 容器仍是旧镜像：`docker compose build api && up -d api worker-orchestration worker-collect beat` |
 
 ## 9. 升级流程

@@ -33,3 +33,5 @@
 | [007-cost-pricing.md](007-cost-pricing.md) | 模型单价表与 `cost_usd` 口径 |
 | [008-p1-quality-baseline.md](008-p1-quality-baseline.md) | P1 质量基线：信源样本/Playwright、评估金标、多 chunk 判重、实体向量合并、话题发现、阈值校准 |
 | [009-docs-structure-normalization.md](009-docs-structure-normalization.md) | 文档结构规范化（docs/plans/changes 分层治理） |
+| [010-snapshot-retention-cleanup.md](010-snapshot-retention-cleanup.md) | 快照保留期清理（TD-D11）：对象删除、维护任务/脚本、dry-run 与审计 |
+| [011-subscription-targeted-reconcile.md](011-subscription-targeted-reconcile.md) | 订阅命中触发定向知识复核（TD-D24）：目标传递、任务注入与定向 reconcile |

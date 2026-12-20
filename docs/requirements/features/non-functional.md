@@ -1,6 +1,6 @@
 # 非功能需求、数据层与工程项
 
-状态快照来自 [traceability-matrix.md](../traceability-matrix.md) v3.9（2026-12-17）。
+状态快照来自 [traceability-matrix.md](../traceability-matrix.md)（2026-12-17 v3.9 + 2026-12-20 增量更新）。
 
 ## 1. 架构与约束类（NFR-ARC / TRACE / COMP / GOV）
 
@@ -15,7 +15,7 @@
 | NFR-TRACE-02 | 摘要/要点/趋势结论/知识条目必须可回溯 | ✅ | 逐字证据校验、强制引用、趋势 evidence 非空 |
 | NFR-TRACE-03 | 仅 T3/T4 事件「待证实」，不写事实知识 | ✅ | `verification_status=unverified` + Knowledge 规则 |
 | NFR-TRACE-04 | 热度公式版本化 | 🟡 | `heat_v1` 已版本化落库；系数配置化与 `/meta/heat` 可查，但系数仍为代码内不可变 dataclass 默认值 |
-| NFR-COMP-01 | 默认只存摘要与元数据，快照内部使用 | ✅ | `sources.store_full_text=false`；对象存储快照保留 180 天；快照清理任务待补（TD-D11） |
+| NFR-COMP-01 | 默认只存摘要与元数据，快照内部使用 | ✅ | `sources.store_full_text=false`；对象存储快照保留 180 天；快照清理任务已落地（维护任务每日 04:00 + 手动脚本，TD-D11 关闭 2026-12-20） |
 | NFR-COMP-02 | robots/限速/UA；连续失败停用告警 | ✅ | 见 Collector |
 | NFR-GOV-01 | 计划驱动，未定义事项先人工审核 | ✅ | [review-decisions.md](../../decisions/review-decisions.md)、`/plans`、`/changes` |
 
@@ -44,7 +44,7 @@
 | NFR-DEP-01 | Docker Compose 部署 | 🟡 | 默认/生产 compose 与 backend 镜像可用；前端容器镜像未实测构建 |
 | NFR-REL-01 | 信源验证脚本与结构变化告警 | 🟡 | `source_healthcheck.py` 结构指纹/`structure_changed`、18 源 fixtures；定时告警调度未接 Beat |
 | NFR-PERF-01 | P95 端到端延迟 ≤ 15 分钟 | 🟡 | `perf_report.py` 可算 P50/P95/P99；当前样本不足 100 条 |
-| NFR-TEST-01 | 信源解析单测、流水线集成、Agent 端到端回归 | ✅ | 321 passed；真实模型 E2E 手工触发 |
+| NFR-TEST-01 | 信源解析单测、流水线集成、Agent 端到端回归 | ✅ | 333 passed（310 单元 + 23 DB）；真实模型 E2E 手工触发 |
 
 ## 4. 数据层（DATA-01~04）
 

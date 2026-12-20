@@ -23,7 +23,7 @@
 ## 影响
 
 - 一期 15 源 + 三期 3 政策源 = 18 源启用；后续扩源按同一健康检查流程。
-- 快照清理任务尚未实现（TD-D11）。
+- 快照清理任务（TD-D11）已于 2026-12-20 落地（维护任务每日 04:00，见 [docs/changes/010-snapshot-retention-cleanup.md](../changes/010-snapshot-retention-cleanup.md)）。
 
 ## 验证
 

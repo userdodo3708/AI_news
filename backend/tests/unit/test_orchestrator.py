@@ -5,7 +5,14 @@ import json
 import pytest
 from pydantic import ValidationError
 
-from app.agents.orchestrator import OrchestratorAgent, build_plan, detect_intent, extract_collect_params
+from app.agents.orchestrator import (
+    OrchestratorAgent,
+    build_plan,
+    build_reconcile_goal,
+    detect_intent,
+    extract_collect_params,
+    extract_reconcile_params,
+)
 from app.agents.schemas import OrchestratorOutput, Plan, PlanNode
 from app.core.config import Settings
 from app.runtime.context import AgentContext
@@ -166,3 +173,32 @@ def test_extract_collect_params_from_goal_and_db():
     params = extract_collect_params("抓取 Simon Willison 最新资讯，最多 2 条", _FakeDB())
     assert params == {"source_keys": ["simonwillison"], "max_items_per_source": 2}
     assert extract_collect_params("抓取最新资讯", _FakeDB()) == {}
+
+
+def test_reconcile_goal_roundtrip_and_targeted_plan_params():
+    goal = build_reconcile_goal([3, 1, 1], [9], [5, 2])
+    assert goal == "知识定向复核 reconcile article_ids=1,3 entity_ids=9 topic_ids=2,5"
+    assert extract_reconcile_params(goal) == {
+        "article_ids": [1, 3],
+        "entity_ids": [9],
+        "topic_ids": [2, 5],
+        "targeted": True,
+    }
+    assert detect_intent(goal) == "knowledge"
+    out = build_plan("knowledge", goal, Settings(_env_file=None))
+    node = out.plan.nodes[0]
+    assert node.agent == "knowledge" and node.action == "reconcile"
+    assert node.params["article_ids"] == [1, 3]
+    assert node.params["entity_ids"] == [9] and node.params["topic_ids"] == [2, 5]
+    assert node.params["targeted"] is True
+    # 无参数与空目标
+    assert build_reconcile_goal([], [], []) == ""
+    assert extract_reconcile_params("知识条目过期检查与实体归一") == {}
+
+
+def test_reconcile_goal_dedupes_caps_and_drops_invalid_ids():
+    goal = build_reconcile_goal([0, -1, 2, 2], [], [30, 4])
+    assert extract_reconcile_params(goal) == {"article_ids": [2], "topic_ids": [4, 30], "targeted": True}
+    many = build_reconcile_goal(list(range(1, 40)), [], [])
+    parsed = extract_reconcile_params(many)
+    assert len(parsed["article_ids"]) == 20 and parsed["article_ids"][0] == 1

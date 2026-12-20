@@ -13,8 +13,10 @@ logger = logging.getLogger(__name__)
 
 @celery_app.task(name="app.workers.tasks.subscriptions.match_subscriptions", bind=True, max_retries=1)
 def match_subscriptions(self) -> dict:
+    from app.workers.tasks.knowledge import enqueue_targeted_reconcile
+
     with SessionLocal() as db:
-        result = match_and_notify(db)
+        result = match_and_notify(db, reconcile_trigger=enqueue_targeted_reconcile)
     logger.info("订阅匹配完成：%s", result)
     return result
 

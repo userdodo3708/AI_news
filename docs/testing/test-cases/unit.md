@@ -1,6 +1,6 @@
 # 单元测试用例目录（backend/tests/unit）
 
-> 共 34 个文件；pytest 统计当前 304 个单元用例（含参数化展开）。下表「函数数」为 `test_*` 函数个数，参数化后实际用例更多。
+> 共 35 个文件；pytest 统计当前 310 个单元用例（含参数化展开）。下表「函数数」为 `test_*` 函数个数，参数化后实际用例更多。
 
 | 文件 | 函数数 | 覆盖主题 |
 |---|---|---|
@@ -21,7 +21,7 @@
 | `test_mcp_server.py` | 1 | MCP 5 个只读工具自检 |
 | `test_models_schema.py` | 5 | ORM 表名/字段与 `schema.sql` 一致性、向量类型 |
 | `test_observability.py` | 8 | Langfuse trace/span/generation、脱敏、score、T-xx 埋点 |
-| `test_orchestrator.py` | 14 | 意图识别、模板 DAG、参数提取、DAG 校验防环、模型回退 |
+| `test_orchestrator.py` | 16 | 意图识别、模板 DAG、参数提取、DAG 校验防环、模型回退、定向复核 goal 解析 |
 | `test_password_policy.py` | 7 | 密码长度/弱口令/纯数字策略 |
 | `test_perf_report.py` | 7 | P50/P95/P99、按日聚合、目标判定 |
 | `test_phase1_utils.py` | 9 | 检索停用词/tsquery 构造、RRF、引用解析 |
@@ -30,6 +30,7 @@
 | `test_robots_rules.py` | 4 | robots.txt 解析与路径匹配 |
 | `test_runtime_loop.py` | 9 | Loop 预算/步数/工具权限/重试/压缩/JSON 纠正/步骤记录 |
 | `test_scoring.py` | 6 | 权重、可信度、阈值分流、version |
+| `test_snapshot_cleanup.py` | 4 | 快照删除语义（成功/不存在幂等/失败/非法路径）、清理服务 dry-run/审计/失败保留 |
 | `test_security_checks.py` | 7 | 生产 JWT/CORS/DB/Webhook/S3/初始密码校验 |
 | `test_smoke_llm.py` | 7 | 冒烟脚本参数与离线行为 |
 | `test_source_fixtures.py` | 13 | 18 源样本解析（函数内多参数/多断言） |

@@ -14,6 +14,7 @@ import json
 import logging
 import smtplib
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from email.message import EmailMessage
 from typing import Any
@@ -115,8 +116,14 @@ def match_and_notify(
     *,
     since: datetime | None = None,
     limit: int = 300,
+    reconcile_trigger: Callable[[dict[str, list[int]]], Any] | None = None,
 ) -> dict[str, Any]:
-    """为活跃订阅匹配近期文章并生成待投递通知（幂等去重）。"""
+    """为活跃订阅匹配近期文章并生成待投递通知（幂等去重）。
+
+    `reconcile_trigger`：本轮有新通知创建时调用（TD-D24），参数为
+    `{"article_ids": [...], "entity_ids": [...], "topic_ids": [...]}`；由 Celery 任务/API 注入，
+    服务层本身不依赖 Celery/Redis。回调异常只记录 warning，不影响匹配结果。
+    """
     settings = settings or get_settings()
     now = datetime.now(UTC)
     since = since or (now - timedelta(days=settings.subscription_scan_days))
@@ -199,6 +206,9 @@ def match_and_notify(
     }
     created = 0
     skipped = 0
+    target_article_ids: set[int] = set()
+    target_entity_ids: set[int] = set()
+    target_topic_ids: set[int] = set()
     for subscription, article in matched:
         key = (int(subscription.id), int(article.id))
         if key in existing:
@@ -215,12 +225,41 @@ def match_and_notify(
         )
         existing.add(key)
         created += 1
+        article_id = int(article.id)
+        target_article_ids.add(article_id)
+        if subscription.target_type == "entity" and subscription.entity_id:
+            target_entity_ids.add(int(subscription.entity_id))
+        elif subscription.target_type == "topic" and subscription.topic_id:
+            target_topic_ids.add(int(subscription.topic_id))
+        target_entity_ids |= entities.get(article_id, set())
+        target_topic_ids |= topics.get(article_id, set())
     db.commit()
+
+    reconcile: dict[str, Any] = {
+        "triggered": False,
+        "article_ids": sorted(target_article_ids)[:20],
+        "entity_ids": sorted(target_entity_ids)[:20],
+        "topic_ids": sorted(target_topic_ids)[:20],
+    }
+    if created and reconcile_trigger is not None:
+        payload = {
+            "article_ids": reconcile["article_ids"],
+            "entity_ids": reconcile["entity_ids"],
+            "topic_ids": reconcile["topic_ids"],
+        }
+        if payload["article_ids"] or payload["entity_ids"] or payload["topic_ids"]:
+            try:
+                reconcile["result"] = reconcile_trigger(payload)
+                reconcile["triggered"] = True
+            except Exception as exc:  # noqa: BLE001  触发失败不影响订阅匹配结果
+                reconcile["error"] = f"{type(exc).__name__}: {exc}"[:300]
+                logger.warning("订阅命中触发定向知识复核失败：%s", reconcile["error"])
     return {
         "subscriptions": len(subscriptions),
         "matched": len(matched),
         "created": created,
         "skipped_duplicate": skipped,
+        "reconcile": reconcile,
     }
 
 

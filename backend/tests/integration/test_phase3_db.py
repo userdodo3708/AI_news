@@ -220,3 +220,55 @@ def test_webhook_failure_marks_failed_with_error(phase3_env):
         skipped = deliver_pending(db, settings, client=client, sleep=lambda _seconds: None)
         assert skipped["skipped"] >= 1
     client.close()
+
+
+def test_match_triggers_targeted_reconcile_once(phase3_env):
+    """TD-D24：新通知创建时触发一次定向复核回调；重复轮次不再触发。"""
+    captured: list[dict] = []
+    with SessionLocal() as db:
+        first = match_and_notify(
+            db,
+            _settings(),
+            since=datetime.now(UTC) - timedelta(hours=2),
+            reconcile_trigger=captured.append,
+        )
+        assert first["created"] >= 2
+        assert first["reconcile"]["triggered"] is True
+        assert len(captured) == 1
+        payload = captured[0]
+        assert phase3_env.article_id in payload["article_ids"]
+        assert phase3_env.topic_id in payload["topic_ids"]
+        assert len(payload["article_ids"]) <= 20 and len(payload["topic_ids"]) <= 20
+
+        second = match_and_notify(
+            db,
+            _settings(),
+            since=datetime.now(UTC) - timedelta(hours=2),
+            reconcile_trigger=captured.append,
+        )
+        assert second["created"] == 0
+        assert second["reconcile"]["triggered"] is False
+        assert len(captured) == 1
+
+
+def test_match_reconcile_trigger_error_does_not_break_matching(phase3_env):
+    def boom(_payload):
+        raise RuntimeError("queue down")
+
+    with SessionLocal() as db:
+        result = match_and_notify(
+            db,
+            _settings(),
+            since=datetime.now(UTC) - timedelta(hours=2),
+            reconcile_trigger=boom,
+        )
+        assert result["created"] >= 2
+        assert result["reconcile"]["triggered"] is False
+        assert "queue down" in result["reconcile"]["error"]
+
+
+def test_match_without_trigger_keeps_legacy_behavior(phase3_env):
+    with SessionLocal() as db:
+        result = match_and_notify(db, _settings(), since=datetime.now(UTC) - timedelta(hours=2))
+        assert result["created"] >= 2
+        assert result["reconcile"]["triggered"] is False

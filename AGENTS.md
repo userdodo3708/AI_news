@@ -81,7 +81,7 @@ project/
 | 层 | 目录 | 允许 | 禁止 |
 |---|---|---|---|
 | API | `backend/app/api/v1/` | 路由、鉴权依赖、参数校验、序列化、SSE | 复杂业务逻辑、直接拼 SQL、绕过 RBAC |
-| 服务 | `backend/app/services/` | 可复用业务逻辑（检索、评分、热度、趋势、订阅、评估、定价） | 依赖 FastAPI Request/Response |
+| 服务 | `backend/app/services/` | 可复用业务逻辑（检索、评分、热度、趋势、订阅、评估、定价、维护清理） | 依赖 FastAPI Request/Response |
 | Agent | `backend/app/agents/` | 单节点业务编排、调用 services/runtime | 修改 LangGraph 状态机、重复管理图状态 |
 | Runtime | `backend/app/runtime/` | Agent Loop、工具白名单、预算/步数/重试、上下文压缩、步骤审计 | 决定下一个图节点、绕过工具权限 |
 | Graph | `backend/app/graph/` | 状态定义、节点编排、检查点、`interrupt` 人工中断 | 写具体业务规则 |
@@ -150,7 +150,7 @@ docker compose --env-file .env -f deploy/docker-compose.yml config --quiet
 docker compose --env-file .env -f deploy/docker-compose.yml --profile frontend config --quiet
 ```
 
-当前基线（2026-12-17）：321 passed（304 单元 + 17 DB）、ruff 通过、前端 typecheck/build 通过、CI run `50065857290` 常规 4 job success。当前计划与下一步见 [plans/current-phase.md](plans/current-phase.md)。
+当前基线（2026-12-20）：333 passed（310 单元 + 23 DB）、ruff 通过、前端 typecheck/build 通过；CI 最近实跑 run `50065857290`（2026-12-17，当时 321 passed）常规 4 job success。当前计划与下一步见 [plans/current-phase.md](plans/current-phase.md)。
 
 ---
 

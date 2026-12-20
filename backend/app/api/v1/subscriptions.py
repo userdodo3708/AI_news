@@ -156,7 +156,9 @@ def run_subscriptions(
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     """手动触发一轮匹配 + 投递（便于联调与验收，admin/editor）。"""
-    matched = match_and_notify(db, settings)
+    from app.workers.tasks.knowledge import enqueue_targeted_reconcile
+
+    matched = match_and_notify(db, settings, reconcile_trigger=enqueue_targeted_reconcile)
     delivered = deliver_pending(db, settings, sleep=lambda _seconds: None)
     return {"match": matched, "deliver": delivered}
 

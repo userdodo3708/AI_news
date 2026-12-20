@@ -53,7 +53,7 @@
 | TD-D17 | 问答 SSE 为整段 delta | `/qa?stream=true` 先完成生成再一次性推送 answer，不是逐 token 流式 | P2 | LLM 客户端增加流式接口，按 token 转发 SSE；前端逐字渲染 |
 | TD-D16 | 复合任务的 trend/knowledge 节点失败 | **✅ 已关闭（2026-12-16）**：默认注册表已注册全部 7 个 Agent（orchestrator/collector/analyst/knowledge/trend/report/reviewer），composite 链路 collect→analyze→knowledge→(trend)→report→reviewer 由真实 Agent 执行；`PendingAgent` 仅保留于 `registry.py` 供测试模拟失败（`test_unimplemented_agent_fails_run_with_clear_error`） | ✅ 关闭 | 验收：`test_orchestrator.py`（二期 composite 链路）、`test_collector_db.py`（composite 端到端） | FR-RUN-01/02 |
 | TD-D10 | 长文只分析/索引前 12000 字 | 超长文章尾部事实与检索内容缺失 | P2 | 分块阶段可超过分析上限：摘要用截断正文，向量化覆盖全文（需评估成本）；或分段摘要 |
-| TD-D11 | 快照保留 180 天仅配置 | 无清理任务，MinIO 可能持续增长 | P2 | 增加 Celery maintenance 任务按 `s3_snapshot_retention_days` 清理，并记录审计 |
+| TD-D11 | 快照保留 180 天仅配置 | **✅ 已关闭（2026-12-20）**：`app/core/storage.py::delete_snapshot` + `app/services/maintenance.py::cleanup_snapshots`（dry-run / `raw_meta.snapshot_cleanup` 审计 / 失败保留路径）+ Celery `maintenance.cleanup_snapshots`（Beat 每日 04:00）+ `scripts/cleanup_snapshots.py` CLI；测试 `test_snapshot_cleanup.py`、`test_maintenance_db.py` | 仅清理数据库已登记快照（孤儿对象另评） | ✅ 关闭 | 验收：dry-run/成功/失败/幂等/保留期过滤测试通过；333 passed；详见 `docs/changes/010-snapshot-retention-cleanup.md` |
 | TD-D12 | 本地 PostgreSQL trust 认证 | **✅ 已关闭（2026-12-17）**：新增 `deploy/docker-compose.prod.yml`（`scram-sha-256` + `${POSTGRES_PASSWORD:?}` 必填 + api/worker/beat 连接串带密码）、`.env.production.example`、`app/core/security_checks.py`（生产 DATABASE_URL 无密码即报错并拒绝启动）与 `scripts/security_check.py`；基础 compose 保持本地 trust，生产用覆盖文件启动 | 开发环境仍为 trust（仅 127.0.0.1）；真实生产部署需运维按模板填写 `.env.production` | ✅ 关闭 | 验收：生产 compose `config` 通过；模拟 `APP_ENV=production` 自检正确报出 SEC-DB；`test_security_checks.py` 7 例通过 |
 | TD-D13 | 环境相关未验证项 | 前端 Docker 镜像因 node 镜像拉取超时未构建；MinIO 使用替代镜像；CI 未实跑；~~2026-12-15 后端镜像重建未完成~~ → **2026-12-16 已解决**：`docker compose build api` 成功（安装 `.[collector,agent,storage,embedding]`），api / worker-orchestration / worker-collect / beat 已按新镜像重建并挂载 `D:/models/bge-m3`；容器内 `smoke_llm.py --skip-llm` = `dim=1024`（冷启动约 18s），`/readyz` ok，中文查询 `vector_ok=true`（Top1 article 28，0.5944）；**同日三期代码亦已随新镜像上线**：`/api/v1/subscriptions`、`/api/v1/notifications`、`/api/v1/graph` 均 200 | P2 | 剩余：前端容器构建、生产镜像来源确认、CI 实跑；后续改动后端代码/依赖后仍需重复 `build api` + `up -d` |
 | TD-D14 | 真实模型冒烟未自动化 | `smoke_analyst.py` 手工执行，消耗费用 | P2 | 定时/按需在隔离环境运行，记录 run_id 与结果；不纳入每次 PR 阻塞门禁 |
@@ -63,7 +63,7 @@
 | TD-D21 | BERTopic 候选话题发现与阈值校准 | **✅ 已关闭（2026-12-17）**：`app/services/topic_discovery.py`（`auto` 优先 BERTopic/HDBSCAN，缺依赖回退确定性 TF-IDF 贪心聚类）+ Knowledge `discover_topics` 动作（写 `topics(origin=discovered,status=candidate)` 与 `article_topics`，`is_emerging` 按近 7 天/前窗口判定）+ Beat `discover-topics` 02:30 + Orchestrator 话题意图；`scripts/calibrate_thresholds.py` 用 eval/事件样本扫描 L4 与事件归并阈值（`sweep_event_threshold` 以 balanced accuracy 选点） | BERTopic 真实后端需 `trend` extra（CI 未安装，仅回退路径被单测覆盖）；阈值建议需人工确认后上线 | ✅ 关闭 | 验收：`test_topic_discovery.py`（聚类/新兴/后端探测）、`test_calibration.py`、集成 `test_quality_baseline_db.py::test_discover_topics_writes_candidate_topics_and_article_links`；报告输出 `docs/threshold-calibration.json`（样本不足时带 warning） | FR-TRD-03、FR-KB-02、NFR-TRACE-01 |
 | TD-D22 | 外部信号来源有限 | 仅 GitHub stars/forks 与 HN 点数/评论；HF likes/Reddit 等未接 | 热度公式 c/d 项覆盖不足 | P2 | 按 `external_signals` 枚举扩展采集器；star 增速与讨论量归一化口径随 Q5 评审固化 | FR-TRD-02 |
 | TD-D23 | 知识冲突判定覆盖面有限 | 仅在「同实体 + 同主题 + 同标题」命中时比较来源等级/时间或调 LLM 判矛盾 | 表述差异大的冲突不会被发现 | P2 | 用实体/主题+向量相似召回候选冲突对，再做 LLM 判定；保留人工复核入口 | FR-KB-04、TD-01 |
-| TD-D24 | 订阅「重大变化 → 自动更新知识条目」通道未实现 | 订阅侧已能匹配推送文章，但知识条目的 superseded/disputed 仅在 Knowledge Agent 常规轮次判定，未由订阅命中事件触发定向复核；`notifications` 表无 payload/type 字段，通知内容读取时现查拼装 | 订阅对象出现重大变化时知识更新滞后一个调度周期 | P2 | 订阅命中文档且分数达标时投递轻量 `knowledge.reconcile` 任务（同实体/主题定向复核）；如需消息体持久化再评估加列 | FR-SUB-03、FR-KB-04 |
+| TD-D24 | 订阅「重大变化 → 自动更新知识条目」通道 | **✅ 已关闭（2026-12-20）**：`match_and_notify` 新通知创建时注入回调投递 `knowledge.reconcile_targets`（`trigger_type=subscription`）；Knowledge Agent `reconcile` 定向模式对命中文档幂等入库、仅对目标实体/主题范围内过期条目置 `outdated` 并做实体归一，写 `reconcile_targets` 审计步骤；`notifications` 仍无 payload/type 列（按需再评估） | 通知 payload 持久化与用户级静音仍为后续评估项 | ✅ 关闭 | 验收：`test_orchestrator.py`、`test_phase3_db.py`、`test_reconcile_targets_db.py` 通过；333 passed；详见 `docs/changes/011-subscription-targeted-reconcile.md` | FR-SUB-03、FR-KB-04 |
 | TD-D25 | 政策信源 HTML 解析质量与编码未经样本校准 | **✅ 已关闭（2026-12-17）**：EU AI Act / NIST / 网信办各保存最小 HTML 样本并单测；站点选择器覆盖标题粒度（`title_strip`）、正文容器与链接白名单；编码兜底优先 `<meta charset>` 并把 gb2312/gbk 提升 gb18030（CAC 样本按 GB18030 断言中文标题不乱码）；EU/NIST query 分页与 CAC `index_{page}.htm` 路径分页均验证 | 真实站点改版仍需按健康检查结构指纹更新选择器 | ✅ 关闭 | 验收：`test_source_fixtures.py::test_html_fixtures_parse`（EU/NIST）、`test_cac_gbk_encoding_title_and_pagination`（GBK + 分页 5 条） | FR-COL-02、FR-COL-05 |
 | TD-D26 | 默认初始化账号使用弱密码（123456） | **✅ 已关闭（2026-12-17）**：`schema.sql` 与 Alembic `0002_seed_default_users` 不再写死弱密码（生产 `APP_ENV=production` 跳过种子）；`seed_users.py` / `create_user.py` 新增 `--random`（随机强密码仅打印一次）与 `--allow-weak`；`seed_default_users`/`upsert_user` 在生产拒绝弱密码、纯数字与短密码；`security_checks` 检查 `BOOTSTRAP_*` 与实库默认账号，`security_check.py` 可离线核验 | 本地开发库仍保留 admin/user001 的 123456（安全检查标记 warning，便于验收） | ✅ 关闭 | 验收：`test_password_policy.py` 7 例（开发默认/生产拒绝/强密码创建/显式覆盖/弱密码拦截）；实库 `security_check.py` 正确告警两个默认账号；生产启动配置错误会拒绝启动 | NFR-SEC-01、NFR-SEC-02 |
 
@@ -72,7 +72,7 @@
 | 风险 | 影响 | 可能性 | 现有缓解 | 残余风险 / 后续动作 |
 |---|---|---|---|---|
 | 信源改版 / RSS 失效 | 采集中断、漏资讯 | 高 | robots/限速/失败停用；健康检查结构指纹对比；每源验收样本与站点选择器（TD-17 关闭） | 选择器仍需随改版维护，结构变化在下次健康检查告警 |
-| 抓取合规（robots/版权/限速） | 法律与封禁 | 中 | robots 强制校验、UA、默认不存全文、付费墙不接入 | 需在上线前做合规复核；快照清理（TD-D11） |
+| 抓取合规（robots/版权/限速） | 法律与封禁 | 中 | robots 强制校验、UA、默认不存全文、付费墙不接入；快照按保留期清理（TD-D11 已关闭） | 需在上线前做合规复核 |
 | LLM 幻觉 | 摘要/知识/报告不忠实 | 中 | 要点证据逐字校验；低分不深度分析；趋势结论 `[article_id]` 校验、知识条目强制 citation、报告引用编号校验；Reviewer 规则通道 + LLM 逐句 `fact_check`（失败降级不阻断） | 评估集无人工金标（TD-10）；冲突判定覆盖有限（TD-D23） |
 | 成本超预算 | 运营成本失控 | 中 | 小模型粗筛、模型路由、token/步数预算、`agent_runs` 计量；Langfuse Trace/Token 已接入；**2026-12-17 单价表与 `cost_usd` 已落地**（`/meta/pricing`、`cost_details`） | 单价未配置时成本为 0、单篇预算非硬中断（TD-D04）；单篇 ≤0.2 元目标待真实样本核算 |
 | 中文检索效果 | 关键词召回低 | 高 | jieba 写入 `tsv`；tsquery OR + 停用词；RRF 融合与检索评估 v1 已上线 | 同义词/词干与中文评测样本不足（TD-D09） |
@@ -80,7 +80,7 @@
 | 外部 API 限速/不可用 | 信号缺失 | 中 | GitHub Token、退避重试；Trend Agent 外部信号采集与指标/信号已上线（TD-11 已关闭） | 外部信号来源仅 GitHub/HN（TD-D22） |
 | 事件聚类阈值不准 | 趋势失真 | 中 | Knowledge Agent 事件聚类/归并已上线（余弦 0.85 + 标题/实体重叠，T1 优先 canonical）；`scripts/calibrate_thresholds.py` 可按事件样本扫描阈值（balanced accuracy） | 初始阈值仍为默认值，需人工确认校准报告后调整；无人工合并/拆分入口 |
 | 政策/更多信源合规不确定 | 三期范围波动 | 中 | 分批健康检查 + 合规评审后再接入；3 个政策源已接入并 3/3 ok；选择器/编码/分页已按样本校准（TD-D25 关闭） | 更多信源仍按批推进（TD-14 余项） |
-| 订阅推送打扰 / 重复通知 | 用户信任下降 | 中 | frequency 闸门（realtime/24h/7d）+ `(subscription_id, article_id)` 去重 + min_score 过滤（TD-12 已关闭） | 无用户级静音时段与退订统计；邮件失败仅记 failed（TD-12 余项）；订阅命中未触发定向知识更新（TD-D24） |
+| 订阅推送打扰 / 重复通知 | 用户信任下降 | 中 | frequency 闸门（realtime/24h/7d）+ `(subscription_id, article_id)` 去重 + min_score 过滤（TD-12 已关闭）；命中触发定向知识复核（TD-D24 已关闭） | 无用户级静音时段与退订统计；邮件失败仅记 failed（TD-12 余项） |
 | 小团队排期风险 | 延期 | 中 | 分期交付、非核心后移 | 以 `PROGRESS.md` 与 RMT 跟踪，避免跨期堆积 |
 | 本机代理 / 网络环境 | 本地模型调用 502 | 中 | Embedding 本地地址绕代理；冒烟脚本 | 本地 LLM 未覆盖（TD-D08） |
 | CI 未实跑 | 合并质量无统一门禁 | 中 | 2026-12-17 已在 GitHub Actions 完整实跑通过（4 job success + 可选 LLM 冒烟 skipped，run 50058138820） | 真实模型 E2E 仍需配置 Secrets 后手动触发（TD-18 余项） |
@@ -104,9 +104,9 @@
 
 1. 外部信号扩展（HF/Reddit）与热度口径评审（TD-D22）、知识冲突召回增强（TD-D23）。
 2. 专题报告与 LLM 编辑视角（TD-04）。
-3. 订阅侧「重大变化 → 知识更新」定向触发（TD-D24）、通知 payload 持久化评估。
+3. ~~订阅侧「重大变化 → 知识更新」定向触发（TD-D24）~~ → 2026-12-20 关闭；通知 payload 持久化评估仍待评估。
 4. ~~政策源解析质量与编码校准（TD-D25）~~ → 2026-12-17 关闭；更多信源按批接入（TD-14 余项）、MCP 工具鉴权与限流（TD-15 余项）。
-5. 检索分词优化、长文索引、代理与恢复机制细化、token 级 SSE 与快照清理（TD-D08/09/10、TD-D06、TD-D17、TD-D11）。
+5. 检索分词优化、长文索引、代理与恢复机制细化、token 级 SSE（TD-D08/09/10、TD-D06、TD-D17）；~~快照清理（TD-D11）~~ → 2026-12-20 关闭。
 
 > 三期已完成项（TD-12~15 主体）已关闭，余项见上；阶段 3 结算见 `IMPLEMENTATION-PLAN.md` §1.8。
 

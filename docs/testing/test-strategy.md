@@ -1,6 +1,6 @@
 # 测试策略（Test Strategy）
 
-> 需求依据：NFR-TEST-01、NFR-QUAL-01、NFR-REL-01、FR-QA-01~04；计划基线：`plans/archive/development-plan-v0.5.md` §13。当前基线：**321 passed（304 单元 + 17 DB 集成）**，ruff、前端 typecheck/build 通过，CI run `50065857290`。
+> 需求依据：NFR-TEST-01、NFR-QUAL-01、NFR-REL-01、FR-QA-01~04；计划基线：`plans/archive/development-plan-v0.5.md` §13。当前基线：**333 passed（310 单元 + 23 DB 集成）**，ruff、前端 typecheck/build 通过，CI run `50065857290`。
 
 ## 1. 测试金字塔
 
@@ -8,11 +8,11 @@
          ┌─────────────────────────────┐
   L5     │ 真实模型 E2E / 评估回归（手工/可选CI）│  smoke_*.py, eval_regression.py --judge
          ├─────────────────────────────┤
-  L4     │ 流水线集成（真实 PostgreSQL+pgvector）│  tests/integration/*_db.py（17 例）
+  L4     │ 流水线集成（真实 PostgreSQL+pgvector）│  tests/integration/*_db.py（23 例）
          ├─────────────────────────────┤
   L3     │ 契约/解析样本（每信源 fixtures）     │  test_source_fixtures.py（18 源）
          ├─────────────────────────────┤
-  L2     │ 单元测试（函数/权限/评分/指标）      │  tests/unit/*（304 例）
+  L2     │ 单元测试（函数/权限/评分/指标）      │  tests/unit/*（310 例）
          └─────────────────────────────┘
 ```
 

@@ -6,7 +6,7 @@
 |---|---|---|---|
 | FR-SUB-01 | 用户可订阅主题、实体、关键词或信源 | ✅ | `app/services/subscriptions.py`、`/api/v1/subscriptions`（GET/POST/PATCH/DELETE/run）、前端 `/subscriptions` |
 | FR-SUB-02 | 有新进展且分数达标时按频率推送（站内、邮件、Webhook） | ✅ | Beat `match-subscriptions`(600s) / `deliver-notifications`(120s)；`notifications` 渠道 in_app/email/webhook，HMAC 签名与重试 |
-| FR-SUB-03 | 订阅对象出现重大变化时自动更新相关知识条目 | 🟡 | Knowledge Agent 常规轮次已做四状态流转；订阅命中触发定向 `knowledge.reconcile` 未实现（TD-D24，P2） |
+| FR-SUB-03 | 订阅对象出现重大变化时自动更新相关知识条目 | ✅ | Knowledge Agent 常规轮次四状态流转；订阅新通知触发 `knowledge.reconcile_targets` 定向复核（TD-D24 关闭 2026-12-20）：目标文档幂等入库、范围内过期检查、实体归一、`reconcile_targets` 审计 |
 
 ## 匹配规则
 

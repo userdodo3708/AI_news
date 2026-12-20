@@ -1,6 +1,6 @@
 # DB 集成测试用例目录（backend/tests/integration）
 
-> 全部标记 `@pytest.mark.db`，默认跳过；需 `RUN_DB_TESTS=1` 与真实 PostgreSQL（pgvector + pg_trgm）。当前 6 个文件、17 例。CI `backend-db` 用 `pgvector/pgvector:pg16` + `schema.sql` 运行全量 pytest。
+> 全部标记 `@pytest.mark.db`，默认跳过；需 `RUN_DB_TESTS=1` 与真实 PostgreSQL（pgvector + pg_trgm）。当前 8 个文件、23 例。CI `backend-db` 用 `pgvector/pgvector:pg16` + `schema.sql` 运行全量 pytest。
 
 | 文件 | 例数 | 覆盖主题 |
 |---|---|---|
@@ -8,7 +8,9 @@
 | `test_analyst_db.py` | 1 | 分析流水线端到端（fake LLM）：文章/分块/实体/关系落库，L4 相同正文判重且不写 chunks |
 | `test_phase1_db.py` | 2 | 混合检索（关键词+向量）、`/articles` 列表/详情、报告生成与引用、待审核队列、单条解读 |
 | `test_phase2_db.py` | 3 | 事件归并与 canonical T1 优先、unverified 判定、知识条目+强制引用+四状态、实体合并、每日指标、趋势信号 evidence、周报趋势章节与 fact_check |
-| `test_phase3_db.py` | 3 | 订阅匹配（topic/entity/source/keyword）、`min_score`、频率闸门、去重、通知投递（站内/Webhook 签名/失败重试计数） |
+| `test_phase3_db.py` | 6 | 订阅匹配（topic/entity/source/keyword）、`min_score`、频率闸门、去重、通知投递（站内/Webhook 签名/失败重试计数）；订阅命中触发定向复核回调（新通知触发一次/重复不触发/异常隔离/未注入兼容） |
+| `test_maintenance_db.py` | 2 | 快照保留期清理（保留期过滤、dry-run、成功后清空路径与 raw_meta 审计、失败保留重试、幂等） |
+| `test_reconcile_targets_db.py` | 1 | 定向知识复核（目标文档入库/事件/知识+citation、范围内过期、范围外不变、审计步骤、重跑幂等） |
 | `test_quality_baseline_db.py` | 3 | 多 chunk 判重（首 chunk 不同第二 chunk 相同仍判重）、实体向量+LLM 合并审计、候选话题聚类写入 |
 
 ## 测试环境
