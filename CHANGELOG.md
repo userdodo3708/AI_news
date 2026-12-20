@@ -2,7 +2,17 @@
 
 本项目版本级变更记录。格式参考 Keep a Changelog；日期为 YYYY-MM-DD。细粒度模块改动见 `docs/changes/` 与 `changes/`。
 
-## [Unreleased] — 文档结构规范化（2026-12-19）
+## [Unreleased] — 阶段 4 上线准备（2026-12-20）
+
+### Added
+- 快照保留期清理（TD-D11）：`core/storage.delete_snapshot`、`services/maintenance.cleanup_snapshots`（dry-run、成功后清空 `snapshot_path` + `raw_meta.snapshot_cleanup` 审计、失败保留路径重试）、Celery `maintenance.cleanup_snapshots`（Beat 每日 04:00，Beat 12→13 项）、CLI `scripts/cleanup_snapshots.py`；单元/集成测试。
+- 订阅命中触发定向知识复核（TD-D24）：`orchestrator.build_reconcile_goal`/`extract_reconcile_params`、Knowledge Agent `reconcile` 定向模式（目标文档幂等入库、范围内过期检查、实体归一、`reconcile_targets` 审计）、`match_and_notify` 可注入回调（仅新通知触发）、Celery `knowledge.reconcile_targets` 任务并在 Beat 任务/API 注入；单元/集成测试。
+
+### Changed
+- 测试基线：333 passed（310 单元 + 23 DB 集成）；ruff 通过；需求矩阵 v3.10（95 行：✅ 77 / 🟡 17 / ⬜ 1）；FR-SUB-03 ✅；TD-D11、TD-D24 关闭。
+- 阶段 4 计划更新：任务 #4、#8 完成；文档同步（async-tasks、knowledge-agent、collector、API、部署手册、测试目录、README、AGENTS/CLAUDE）。
+
+## [文档结构规范化] — 2026-12-19
 
 ### Changed
 - 重新组织文档结构为 `docs/{requirements,architecture,api,database,development,testing,decisions,changes}`、`plans/`、`changes/`；旧文档迁移并在原路径保留跳转说明。

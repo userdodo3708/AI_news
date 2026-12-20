@@ -39,9 +39,10 @@
 - [ ] 报告发布仍需人工审核（`report_auto_publish=false`）
 
 ### 1.5 订阅与通知
-- [ ] `pytest tests/unit/test_subscriptions_utils.py tests/unit/test_auth.py`
-- [ ] `pytest tests/integration/test_phase3_db.py`
+- [ ] `pytest tests/unit/test_subscriptions_utils.py tests/unit/test_auth.py tests/unit/test_orchestrator.py`
+- [ ] `pytest tests/integration/test_phase3_db.py tests/integration/test_reconcile_targets_db.py`
 - [ ] 确认 `(subscription_id, article_id)` 去重、频率闸门、`min_score=0`、用户隔离、Webhook 签名与重试上限
+- [ ] 确认订阅新通知触发定向复核回调（重复轮次不触发、回调异常不影响匹配）与定向 reconcile 幂等/范围内过期
 
 ### 1.6 运行时 / 编排 / Celery
 - [ ] `pytest tests/unit/test_runtime_loop.py tests/unit/test_orchestrator.py tests/unit/test_observability.py tests/unit/test_llm_client.py`
@@ -79,3 +80,9 @@
 - [ ] 根目录 `AGENTS.md` 与 `CLAUDE.md` 保持同步
 - [ ] 旧路径迁移保留跳转说明（如适用）
 - [ ] 链接检查无失效（相对路径拼写）
+
+### 1.13 维护任务（快照清理 / TD-D11）
+- [ ] `pytest tests/unit/test_snapshot_cleanup.py`
+- [ ] `pytest tests/integration/test_maintenance_db.py`（DB）
+- [ ] 手工/演练：`scripts/cleanup_snapshots.py --dry-run --database-url ...` 仅列候选；确认失败保留 `snapshot_path`、成功写入 `raw_meta.snapshot_cleanup`
+- [ ] Beat `cleanup-snapshots` 每日 04:00 已注册（`celery_app.conf.beat_schedule`）

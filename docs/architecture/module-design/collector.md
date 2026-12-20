@@ -29,7 +29,7 @@
 - 请求前检查 robots.txt；被禁止路径记 `sources.robots_allowed=false` 并停用。
 - 按域名限速；User-Agent 默认 `AIRadarBot/0.1 (+contact-pending)`，上线前替换真实联系方式。
 - 连续失败达到 `source_max_consecutive_failures=5` → 自动 `enabled=false` 并调用 `services/alerts.py` 告警。
-- 默认 `sources.store_full_text=false`；正文快照仅内部对象存储，保留 180 天。
+- 默认 `sources.store_full_text=false`；正文快照仅内部对象存储，保留 180 天；超期快照由维护任务 `cleanup_snapshots`（Beat 每日 04:00，TD-D11）按 `S3_SNAPSHOT_RETENTION_DAYS` 清理，删除成功后清空 `raw_documents.snapshot_path` 并写 `raw_meta.snapshot_cleanup` 审计，失败保留路径重试。
 
 ## 4. 健康检查
 

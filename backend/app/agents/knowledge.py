@@ -16,7 +16,7 @@ from decimal import Decimal
 from typing import Any
 
 import jieba
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
@@ -169,11 +169,15 @@ class KnowledgeAgent:
     # ------------------------------------------------------------------ ingest
     def _ingest(self, ctx: AgentContext) -> dict[str, Any]:
         db = ctx.db
-        settings = self.settings
         params = ctx.params or {}
         limit = int(params.get("limit") or 30)
         min_score = float(params.get("min_score") or 40)
         articles = self._select_articles(db, params, limit, min_score)
+        return self._ingest_batch(ctx, articles)
+
+    def _ingest_batch(self, ctx: AgentContext, articles: list[Article]) -> dict[str, Any]:
+        db = ctx.db
+        settings = self.settings
         sources = {int(s.id): s for s in db.scalars(select(Source)).all()}
 
         cutoff = datetime.now(UTC) - timedelta(days=settings.event_active_window_days)
@@ -344,8 +348,80 @@ class KnowledgeAgent:
 
     # --------------------------------------------------------------- reconcile
     def _reconcile(self, ctx: AgentContext) -> dict[str, Any]:
+        """知识时效复核。
+
+        - 全量模式（无目标参数）：过期检查全部 active 知识条目 + 实体归一（最多 500 个）；
+        - 定向模式（订阅触发，TD-D24）：传入 article_ids / entity_ids / topic_ids 时，
+          先对命中文档执行幂等入库（事件/主题/知识冲突判定），再仅对目标实体/主题范围内的
+          知识条目做过期检查，最后对目标实体做归一合并。
+        """
         db = ctx.db
         now = datetime.now(UTC)
+        params = ctx.params or {}
+        article_ids = [
+            int(value) for value in (params.get("article_ids") or []) if str(value).isdigit() and int(value) > 0
+        ][:20]
+        entity_ids = {
+            int(value) for value in (params.get("entity_ids") or []) if str(value).isdigit() and int(value) > 0
+        }
+        topic_ids = {
+            int(value) for value in (params.get("topic_ids") or []) if str(value).isdigit() and int(value) > 0
+        }
+
+        if article_ids or entity_ids or topic_ids:
+            articles = self._target_articles(db, article_ids, entity_ids, topic_ids, limit=20)
+            target_article_ids = [int(article.id) for article in articles]
+            ingest_summary = self._ingest_batch(ctx, articles) if articles else None
+            for article_id in target_article_ids:
+                entity_ids |= self._article_entity_ids(db, article_id)
+                topic_ids |= self._article_topic_ids(db, article_id)
+            scope_clauses = []
+            if entity_ids:
+                scope_clauses.append(KnowledgeItem.entity_id.in_(entity_ids))
+            if topic_ids:
+                scope_clauses.append(KnowledgeItem.topic_id.in_(topic_ids))
+            expired = []
+            if scope_clauses:
+                expired = db.execute(
+                    select(KnowledgeItem).where(
+                        KnowledgeItem.status == "active",
+                        KnowledgeItem.valid_to.is_not(None),
+                        KnowledgeItem.valid_to < now,
+                        or_(*scope_clauses),
+                    )
+                ).scalars().all()
+            for item in expired:
+                item.status = "outdated"
+                item.updated_at = now
+            merged = self._merge_entities(db, entity_ids, ctx=ctx)
+            db.commit()
+            result = {
+                "mode": "targeted",
+                "articles": len(articles),
+                "expired_knowledge": len(expired),
+                "entities_merged": merged,
+                "ingest": ingest_summary or {},
+            }
+            record_step(
+                db,
+                ctx.run_id,
+                agent_name="knowledge",
+                tool_name="reconcile_targets",
+                input={
+                    "article_ids": article_ids,
+                    "entity_ids": sorted(entity_ids),
+                    "topic_ids": sorted(topic_ids),
+                },
+                output={
+                    "articles": len(articles),
+                    "expired_knowledge": len(expired),
+                    "entities_merged": merged,
+                    "knowledge_created": int((ingest_summary or {}).get("knowledge_created") or 0),
+                },
+            )
+            ctx.step_no += 1
+            return result
+
         expired = db.execute(
             select(KnowledgeItem).where(
                 KnowledgeItem.status == "active",
@@ -369,7 +445,51 @@ class KnowledgeAgent:
             output={"expired_knowledge": len(expired), "entities_merged": merged},
         )
         ctx.step_no += 1
-        return {"expired_knowledge": len(expired), "entities_merged": merged}
+        return {"mode": "full", "expired_knowledge": len(expired), "entities_merged": merged}
+
+    def _target_articles(
+        self,
+        db: Session,
+        article_ids: list[int],
+        entity_ids: set[int],
+        topic_ids: set[int],
+        *,
+        limit: int = 20,
+    ) -> list[Article]:
+        """定向复核的候选文章：优先显式 article_ids；否则按目标实体/主题取近期高分文章。"""
+        base = select(Article).where(
+            Article.status.in_(("analyzed", "reviewed")),
+            Article.duplicate_of.is_(None),
+        )
+        if article_ids:
+            stmt = base.where(Article.id.in_(article_ids)).order_by(Article.id).limit(max(1, limit))
+            return list(db.scalars(stmt).all())
+        clauses = []
+        if entity_ids:
+            clauses.append(
+                Article.id.in_(select(ArticleEntity.article_id).where(ArticleEntity.entity_id.in_(entity_ids)))
+            )
+        if topic_ids:
+            clauses.append(
+                Article.id.in_(select(ArticleTopic.article_id).where(ArticleTopic.topic_id.in_(topic_ids)))
+            )
+        if not clauses:
+            return []
+        cutoff = datetime.now(UTC) - timedelta(days=max(7, int(self.settings.event_active_window_days)))
+        stmt = (
+            base.where(
+                or_(*clauses),
+                Article.final_score >= self.settings.knowledge_min_score,
+                func.coalesce(Article.analyzed_at, Article.published_at, Article.created_at) >= cutoff,
+            )
+            .order_by(Article.final_score.desc(), Article.id.desc())
+            .limit(max(1, limit))
+        )
+        return list(db.scalars(stmt).all())
+
+    @staticmethod
+    def _article_topic_ids(db: Session, article_id: int) -> set[int]:
+        return {int(row) for row in db.scalars(select(ArticleTopic.topic_id).where(ArticleTopic.article_id == article_id)).all()}
 
     # ------------------------------------------------------------ discover_topics
     def _discover_topics(self, ctx: AgentContext) -> dict[str, Any]:

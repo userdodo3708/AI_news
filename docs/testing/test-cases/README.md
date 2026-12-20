@@ -4,8 +4,8 @@
 
 | 文档 | 内容 |
 |---|---|
-| [unit.md](unit.md) | 单元测试文件与覆盖主题（34 个文件） |
-| [integration.md](integration.md) | DB 集成测试（6 个文件，17 例） |
+| [unit.md](unit.md) | 单元测试文件与覆盖主题（35 个文件） |
+| [integration.md](integration.md) | DB 集成测试（8 个文件，23 例） |
 | [source-fixtures.md](source-fixtures.md) | 18 个信源验收样本与解析校准点 |
 | [eval.md](eval.md) | 评估集任务、指标、运行与标注流程 |
 

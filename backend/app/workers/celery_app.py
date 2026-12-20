@@ -24,6 +24,7 @@ celery_app = Celery(
         "app.workers.tasks.trend",
         "app.workers.tasks.report",
         "app.workers.tasks.subscriptions",
+        "app.workers.tasks.maintenance",
     ],
 )
 
@@ -92,6 +93,10 @@ celery_app.conf.update(
         "deliver-notifications": {
             "task": "app.workers.tasks.subscriptions.deliver_notifications",
             "schedule": 120.0,
+        },
+        "cleanup-snapshots": {
+            "task": "app.workers.tasks.maintenance.cleanup_snapshots",
+            "schedule": crontab(hour=4, minute=0),
         },
     },
 )

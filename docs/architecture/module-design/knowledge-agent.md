@@ -7,7 +7,7 @@
 | action | 触发 | 说明 |
 |---|---|---|
 | `ingest`（默认） | Beat `ingest-knowledge` 每 30 分钟 / composite 链路 | 选取已分析、未归入事件的近期文章，依次做实体合并、事件归并、主题关联、知识沉淀 |
-| `reconcile` | Beat `knowledge-reconcile` 每日 03:00 | 知识过期检查（`valid_to` 到期 → `outdated`）与冲突复核 |
+| `reconcile` | Beat `knowledge-reconcile` 每日 03:00 / 订阅触发 `knowledge.reconcile_targets` | 无参数时全量：过期检查（`valid_to` 到期 → `outdated`）+ 最多 500 实体归一；带 `article_ids/entity_ids/topic_ids` 时**定向模式**（TD-D24）：目标文档幂等入库、仅目标范围内过期检查、目标实体归一、写 `reconcile_targets` 审计步骤 |
 | `discover_topics` | Beat `discover-topics` 每日 02:30 | 候选话题发现：BERTopic 优先，缺依赖回退 TF-IDF，写入 `topics(origin=discovered, status=candidate)` |
 
 ## 2. 事件归并
@@ -37,9 +37,16 @@
 - **待证实规则**：`unverified` 事件的文章不得生成 `fact` 类知识条目。
 - **冲突判定**：同实体 + 同主题 + 同标题的已有 active 条目：可由 LLM 判定 `supersedes`（旧 → superseded，新 `supersedes_id` 指向旧）或 `disputed`（双方 disputed）；无法判定时保守处理并记录。
 
+## 5.1 订阅触发定向复核（TD-D24）
+
+- 触发：`match_and_notify` 本轮**新创建**通知且分数达标时，注入的回调投递 `app.workers.tasks.knowledge.reconcile_targets`（`trigger_type=subscription`）。
+- 目标来源：命中文章 ID、entity/topic 订阅目标 ID、命中文章关联的实体/主题 ID（各上限 20）；目标通过 Orchestrator 模板 `knowledge.reconcile` 的 `params` 传入。
+- 行为：`_target_articles` 优先显式 `article_ids`，否则取目标实体/主题关联的近期高分已分析文章（上限 20）→ `_ingest_batch`（事件/主题/知识/冲突/实体归一幂等）→ 范围内过期置 `outdated`（范围为空时不误伤）→ 实体归一 → 审计步骤 `reconcile_targets`。重复执行不重复创建知识条目。
+- 未新增 Langfuse 埋点位置（遵守 NFR-OBS-02），沿用运行根 trace 与 `agent_steps`。
+
 ## 6. 幂等与测试
 
 - 事件：文章已有 `event_id` 则跳过；知识：按 `(article, event, title)` 查找已有条目。
 - 单元：`test_knowledge_utils.py`、`test_topic_discovery.py`、`test_calibration.py`。
-- 集成：`test_phase2_db.py`、`test_quality_baseline_db.py`。
+- 集成：`test_phase2_db.py`、`test_quality_baseline_db.py`、`test_reconcile_targets_db.py`（定向复核）、`test_phase3_db.py`（订阅触发回调）。
 - 阈值校准：`scripts/calibrate_thresholds.py`（L4/事件阈值扫描，样本不足给 warning；调整默认值前须人工确认）。

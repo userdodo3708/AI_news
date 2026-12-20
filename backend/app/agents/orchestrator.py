@@ -122,17 +122,20 @@ def build_plan(intent: Intent, goal: str, settings: Settings | None = None) -> O
         )
     if intent == "knowledge":
         g = (goal or "").lower()
-        if "过期" in g or "归一" in g or "reconcile" in g:
+        params: dict[str, Any] = {}
+        if "过期" in g or "归一" in g or "reconcile" in g or "复核" in g:
             action = "reconcile"
+            params = extract_reconcile_params(goal)
         elif "话题" in g or "topic" in g or "cluster" in g or ("聚类" in g and "入库" not in g and "ingest" not in g):
             action = "discover_topics"
         else:
             action = "ingest"
+        targeted_extra = min(40, 2 * len(params.get("article_ids") or [])) if params else 0
         return OrchestratorOutput(
             intent="knowledge",
-            plan=Plan(nodes=[PlanNode(id="n1", agent="knowledge", action=action, params={})]),
+            plan=Plan(nodes=[PlanNode(id="n1", agent="knowledge", action=action, params=params)]),
             token_budget=base_budget,
-            max_steps=AGENT_MAX_STEPS["orchestrator"] + AGENT_MAX_STEPS["knowledge"] + 10,
+            max_steps=AGENT_MAX_STEPS["orchestrator"] + AGENT_MAX_STEPS["knowledge"] + 10 + targeted_extra,
             requires_human_review=False,
         )
     if intent == "trend":
@@ -306,6 +309,46 @@ def extract_limit(goal: str) -> int | None:
     if not m:
         return None
     return int(m.group(1) or m.group(2))
+
+
+# 订阅触发定向复核（TD-D24）：用确定性文本承载目标任务，经 Orchestrator 模板解析为 params
+RECONCILE_TARGET_KEYS = ("article_ids", "entity_ids", "topic_ids")
+_RECONCILE_TARGET_RES = {
+    key: re.compile(rf"{key}=([0-9,]+)") for key in RECONCILE_TARGET_KEYS
+}
+MAX_RECONCILE_TARGETS = 20
+
+
+def build_reconcile_goal(
+    article_ids: list[int] | tuple[int, ...] = (),
+    entity_ids: list[int] | tuple[int, ...] = (),
+    topic_ids: list[int] | tuple[int, ...] = (),
+) -> str:
+    """生成定向复核目标文本；无有效目标时返回空串。"""
+    parts: list[str] = []
+    for key, values in zip(RECONCILE_TARGET_KEYS, (article_ids, entity_ids, topic_ids), strict=True):
+        clean = sorted({int(value) for value in values if int(value) > 0})[:MAX_RECONCILE_TARGETS]
+        if clean:
+            parts.append(f"{key}=" + ",".join(str(value) for value in clean))
+    if not parts:
+        return ""
+    return "知识定向复核 reconcile " + " ".join(parts)
+
+
+def extract_reconcile_params(goal: str) -> dict[str, Any]:
+    """从目标文本解析定向复核参数；无参数返回空 dict（保持全量 reconcile 语义）。"""
+    g = goal or ""
+    params: dict[str, Any] = {}
+    for key in RECONCILE_TARGET_KEYS:
+        match = _RECONCILE_TARGET_RES[key].search(g)
+        if not match:
+            continue
+        ids = [int(part) for part in match.group(1).split(",") if part.strip().isdigit() and int(part) > 0]
+        if ids:
+            params[key] = sorted(set(ids))[:MAX_RECONCILE_TARGETS]
+    if params:
+        params["targeted"] = True
+    return params
 
 
 class OrchestratorAgent:

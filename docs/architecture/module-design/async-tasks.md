@@ -12,13 +12,13 @@
 | `knowledge` | `tasks/knowledge.py` | 知识入库、复核、话题发现 |
 | `trend` | `tasks/trend.py` | 指标、信号、外部信号、周趋势 |
 | `report` | `tasks/report.py` | 日报、周报 |
-| `maintenance` | `tasks/maintenance.*` | 维护任务（路由已预留） |
+| `maintenance` | `tasks/maintenance.py` | 维护任务：快照保留期清理 `cleanup_snapshots`（TD-D11；由 `worker-collect` 的 `-Q ... maintenance` 消费） |
 
 订阅任务注册在 `include` 中（`tasks/subscriptions.py`），经默认队列或配置路由执行。
 
 通用配置：时区 `Asia/Shanghai`、`enable_utc=True`、`task_acks_late=True`、`task_reject_on_worker_lost=True`、`worker_prefetch_multiplier=1`。
 
-## 2. 定时调度表（Beat，12 项）
+## 2. 定时调度表（Beat，13 项）
 
 | 名称 | 任务 | 频率 |
 |---|---|---|
@@ -34,6 +34,7 @@
 | `weekly-report` | `report.generate_weekly_report` | 周一 07:30 |
 | `match-subscriptions` | `subscriptions.match_subscriptions` | 每 600 秒 |
 | `deliver-notifications` | `subscriptions.deliver_notifications` | 每 120 秒 |
+| `cleanup-snapshots` | `maintenance.cleanup_snapshots` | 每日 04:00 |
 
 ## 3. 幂等设计
 
@@ -49,7 +50,8 @@
 | 趋势信号 | 同 `(trend_type, target, period)` 先删后写/更新 |
 | 报告生成 | 同类型/周期/主题已有非 rejected 报告则跳过（可 force） |
 | 通知投递 | `notifications.status/sent_at` 判断；`attempt_count` 上限 `notification_max_attempts=3` |
-| 订阅匹配 | `(subscription_id, article_id)` 去重 + 频率闸门 |
+| 订阅匹配 | `(subscription_id, article_id)` 去重 + 频率闸门；新通知触发定向复核，重复轮次不重复触发 |
+| 快照清理 | 仅处理 `snapshot_path IS NOT NULL` 且超期的记录，删除成功后清空路径并写 `raw_meta.snapshot_cleanup`；失败保留路径下次重试；对象不存在视为成功 |
 
 ## 4. 失败处理
 

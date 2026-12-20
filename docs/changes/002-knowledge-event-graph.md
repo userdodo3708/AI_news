@@ -31,5 +31,5 @@
 ## 遗留
 
 - 冲突召回仅同实体+同主题+同标题，表述差异大可能漏判（TD-D23）。
-- 订阅命中触发定向 reconcile 未实现（FR-SUB-03 🟡 / TD-D24）。
+- ~~订阅命中触发定向 reconcile 未实现（FR-SUB-03 🟡 / TD-D24）~~ → 2026-12-20 关闭（见 [011-subscription-targeted-reconcile.md](011-subscription-targeted-reconcile.md)）。
 - 事件/判重阈值需在真实转载样本上校准后人工确认。
