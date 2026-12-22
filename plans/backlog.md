@@ -83,7 +83,7 @@
 | 订阅推送打扰 / 重复通知 | 用户信任下降 | 中 | frequency 闸门（realtime/24h/7d）+ `(subscription_id, article_id)` 去重 + min_score 过滤（TD-12 已关闭）；命中触发定向知识复核（TD-D24 已关闭） | 无用户级静音时段与退订统计；邮件失败仅记 failed（TD-12 余项） |
 | 小团队排期风险 | 延期 | 中 | 分期交付、非核心后移 | 以 `PROGRESS.md` 与 RMT 跟踪，避免跨期堆积 |
 | 本机代理 / 网络环境 | 本地模型调用 502 | 中 | Embedding 本地地址绕代理；冒烟脚本 | 本地 LLM 未覆盖（TD-D08） |
-| CI 未实跑 | 合并质量无统一门禁 | 中 | 2026-12-17 已在 GitHub Actions 完整实跑通过（4 job success + 可选 LLM 冒烟 skipped，run 50058138820） | 真实模型 E2E 仍需配置 Secrets 后手动触发（TD-18 余项） |
+| CI 未实跑 | 合并质量无统一门禁 | 中 | 2026-12-17 已在 GitHub Actions 完整实跑通过（4 job success + 可选 LLM 冒烟 skipped，run 50058138820）；2026-12-22 已配置 `LLM_*` Secrets 并手动触发 `llm-smoke` 成功（run 50943342560，5 job 全部 success，三档 ok 3 / fail 0） | 真实模型 E2E 已按需可用；`smoke_analyst` 仍手工（TD-D14） |
 
 ## 4. 后续补全计划（按优先级）
 
@@ -95,9 +95,9 @@
 ### P1：上线前质量与运维
 
 1. Langfuse 余项：T-16 指标/信号 span 与 T-21~T-24 按需（TD-09；`cost_usd` 已随单价表落地）。（认证与 RBAC 已于 2026-12-17 关闭 TD-08；默认账号弱密码已关闭 TD-D26）
-2. 评估集人工金标（TD-10）：标注工具与 `label_source` 已就绪（`scripts/eval_labels.py`），待人工完成复核与 `--promote`；规模扩充已按信源轮转（`--seed-limit`）。~~每信源验收样本与 Playwright（TD-17）~~ → 2026-12-17 关闭。
+2. 评估集人工金标（TD-10）：2026-12-22 首批 64 条 `label_source=human` 已入库（标注人 userdodo3708，见 `docs/testing/test-cases/eval.md` §1）；继续按目标规模扩量并补 dedup 正例，达标后 CI 门禁切 `--label-source human`。~~每信源验收样本与 Playwright（TD-17）~~ → 2026-12-17 关闭。
 3. ~~BERTopic 候选话题与事件归并阈值校准（TD-D21）、实体向量/LLM 合并（TD-D03）、L4 多 chunk 判重（TD-D01）~~ → 2026-12-17 全部关闭；阈值建议需用 `scripts/calibrate_thresholds.py` 在真实样本上复核后调整默认值。
-4. ~~托管平台 CI 首跑观察与真实模型按需回归（TD-18）~~ → 已于 2026-12-17 关闭（4 job 实跑 success；真实模型冒烟需配置 Secrets）。
+4. ~~托管平台 CI 首跑观察与真实模型按需回归（TD-18）~~ → 已于 2026-12-17 关闭（4 job 实跑 success）；2026-12-22 完成 Secrets 配置与 `llm-smoke` 实跑（run `50943342560`，三档 `ok 3 / fail 0 / skipped 0`）。
 5. ~~生产数据库认证（TD-D12）~~ → 已于 2026-12-17 关闭（生产 compose 覆盖 + 启动安全校验）。
 
 ### P2/P3：二期收尾与三期

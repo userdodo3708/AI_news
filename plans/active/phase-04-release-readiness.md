@@ -13,8 +13,8 @@
 
 | # | 任务 | 优先级 | 验收 | 状态 |
 |---|---|---|---|---|
-| 1 | 人工金标复核与扩量（TD-10 余项） | P1 | `eval_labels.py --summary` 显示 human 金标达到规模；`eval_regression --label-source human` 出报告；更新指标结论 | 待开始 |
-| 2 | 配置仓库 `LLM_*` Secrets，手动触发 `llm-smoke` | P1 | 可选 job success 记录到 CI 文档 | 待开始 |
+| 1 | 人工金标复核与扩量（TD-10 余项） | P1 | `eval_labels.py --summary` 显示 human 金标达到规模；`eval_regression --label-source human` 出报告；更新指标结论 | 🟡 进行中：2026-12-22 首批 64 条 human 金标入库（标注人 userdodo3708，AI 辅助逐条原文核对：dedup 30 / qa 9 / summary 9 / classification 9 / entity 6 / importance 1）；`--compare --label-source human --json` 已出四维报告，指标/样本/标注人/日期已写入 `docs/testing/test-cases/eval.md` §1、RTM 与 backlog TD-10；目标规模（如 summary 30~50、classification 100）分批达成中，dedup 金标缺正例待真实转载补充 |
+| 2 | 配置仓库 `LLM_*` Secrets，手动触发 `llm-smoke` | P1 | 可选 job success 记录到 CI 文档 | ✅ 2026-12-22（run `50943342560`，workflow_dispatch `run_llm_smoke=true`；5 个 job 全部 success，`Optional real-LLM smoke` 走 `smoke_llm.py --skip-embedding`，三档模型均返回 `pong`，汇总 ok 3 / fail 0 / skipped 0；记录已写入 `docs/testing/test-strategy.md` §3） |
 | 3 | 真实转载/同事件样本阈值校准 | P1 | `calibrate_thresholds.py` 输出扫描结果，人工确认后调整 `L4_DUPLICATE_THRESHOLD` / 事件阈值并更新版本/文档 | 待开始 |
 | 4 | 快照清理任务（TD-D11） | P1 | 按 `S3_SNAPSHOT_RETENTION_DAYS=180` 清理对象存储快照；dry-run + 测试 | ✅ 2026-12-20（009） |
 | 5 | 生产部署演练 | P1 | `.env.production` 配置 → `security_check.py` 无 error → prod compose 启动 → `readyz` ok → `seed_users.py --random` → 冒烟 | ✅ 2026-12-20（隔离项目 `ai-radar-prod-rehearsal`：生产覆盖启动、readyz 200/security 0 error、迁移 `0004_reddit_comments`、RBAC 401/403、强密码账号、备份恢复 28 表/2 用户；演练后已清理） |

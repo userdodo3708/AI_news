@@ -38,6 +38,8 @@
 | `compose-config` | 默认与 `--profile frontend` 的 compose config 校验 |
 | `llm-smoke`（可选） | `workflow_dispatch` 勾选且配置 `LLM_*` Secrets 时运行 `smoke_llm.py --skip-embedding` |
 
+实测记录（2026-12-22）：仓库 Repository secrets 配置 `LLM_*` 后手动触发 run `50943342560`（`run_llm_smoke=true`），5 个 job 全部 success；`Optional real-LLM smoke` 未走跳过分支，三档模型均返回 `pong`（small 510ms / medium 467ms / strong 411ms），汇总 `{'ok': 3, 'fail': 0, 'skipped': 0}`。
+
 ## 4. 质量指标与评估机制
 
 - 评估数据表：`eval_cases`（`label_source`: human / baseline / model）、`eval_results`（`model_version`、`prompt_version`）。

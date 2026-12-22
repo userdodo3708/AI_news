@@ -150,7 +150,7 @@ docker compose --env-file .env -f deploy/docker-compose.yml config --quiet
 docker compose --env-file .env -f deploy/docker-compose.yml --profile frontend config --quiet
 ```
 
-当前基线（2026-12-20）：350 passed（322 单元 + 28 DB）、ruff 通过、前端 typecheck/build 通过；CI 最新实跑 run `50632241676`（2026-12-20，350 passed + 前端构建 + compose 校验）常规 4 job success；可选 `llm-smoke` 仍 skipped。当前计划与下一步见 [plans/current-phase.md](plans/current-phase.md)。
+当前基线（2026-12-22）：350 passed（322 单元 + 28 DB）、ruff 通过、前端 typecheck/build 通过；CI 最新实跑 run `50943342560`（2026-12-22 手动触发，350 passed + 前端构建 + compose 校验 + `llm-smoke` 真实模型三档通过，5 job 全部 success）。当前计划与下一步见 [plans/current-phase.md](plans/current-phase.md)。
 
 ---
 

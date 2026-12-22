@@ -1,7 +1,7 @@
 # 当前阶段状态（Current Phase）
 
-> 最后更新：2026-12-20
-> 依据：最近提交 `a241e1c`（main 合入 `ci/pipeline-and-docs-sync`）、`plans/archive/progress-2026-12-17.md`、`docs/requirements/traceability-matrix.md` v3.9。
+> 最后更新：2026-12-22
+> 依据：最近提交 `bb25cd4`（首批人工金标 docs）、CI run `50943342560`（2026-12-22 手动触发含 `llm-smoke`）、`plans/archive/progress-2026-12-17.md`、`docs/requirements/traceability-matrix.md` v3.9。
 
 ## 1. 当前定位
 
@@ -14,12 +14,12 @@
 | 需求追踪矩阵（95 行） | ✅ 78 / 🟡 16 / ⬜ 1 |
 | 测试 | 350 passed（322 单元 + 28 DB 集成） |
 | 静态检查 | ruff 通过；前端 `typecheck` + `build` 通过（16 路由） |
-| CI | GitHub Actions 5 job；最新 run `50632241676`（2026-12-20，350 passed + 前端构建 + compose 校验）常规 4 job success，可选 `llm-smoke` skipped |
+| CI | GitHub Actions 5 job；最新 run `50943342560`（2026-12-22 手动触发，350 passed + 前端构建 + compose 校验 + 可选 `llm-smoke` 真实模型三档通过）5 job 全部 success |
 | 信源 | 配置 25 个（15 一期 + 3 政策 + 第四批 7 扩展）；25 源 fixtures；第四批健康 7/7 ok |
 | 认证 | JWT + Argon2id + admin/editor/viewer RBAC |
 | 成本 | `pricing_v2`、`cost_usd` 归集与 Langfuse `cost_details` |
 | 生产安全 | `docker-compose.prod.yml` scram-sha-256、启动安全门、`security_check.py` |
-| 评估 | 六类任务、批次对比、CI 门禁、`label_source` 标注流程 |
+| 评估 | 六类任务、批次对比、CI 门禁、`label_source` 标注流程；首批人工金标 64 条（2026-12-22，标注人 userdodo3708） |
 
 ## 3. 已完成的关键交付
 
@@ -36,8 +36,8 @@
 
 | 优先级 | 事项 | 说明 |
 |---|---|---|
-| P1 | 人工金标复核（TD-10 余项） | 用 `scripts/eval_labels.py` 导出工作表 → 人工复核 → `--promote`；达标后 CI 门禁切 `--label-source human` |
-| P1 | 真实模型冒烟 | 在 GitHub Secrets 配置 `LLM_*` 后手动触发 `llm-smoke` |
+| P1 | 人工金标复核（TD-10 余项） | 首批 64 条已入库（2026-12-22）；继续按目标规模扩量并补 dedup 正例，达标后 CI 门禁切 `--label-source human` |
+| P1 | ~~真实模型冒烟~~ | ✅ 2026-12-22 已配置 Repository secrets 并手动触发 `llm-smoke`（run `50943342560`，三档 `ok 3 / fail 0 / skipped 0`） |
 | P1 | 阈值校准结论 | 在真实转载/同事件样本运行 `calibrate_thresholds.py`，人工确认后再改默认值 |
 | P1 | 性能统计补样本（NFR-PERF-01） | 持续调度积累 ≥100 条样本后评估 P95 目标 |
 | P2 | 更多信源接入（TD-14 余项） | 继续按批健康检查 + fixtures；VentureBeat AI 因 429 暂缓重试 |
