@@ -13,7 +13,7 @@
 | `dedup` | 精确率、召回率 | P ≥ 95%，R ≥ 90% | 文章对标签；当前多为负例 |
 | `importance_rank` | NDCG@10 / Spearman | Spearman ≥ 0.7 | 排序与人工/基线标注一致性 |
 
-历史实测（2026-12-16，基线段）：
+历史实测（2026-12-16，基线段，`label_source=baseline/model`，不构成金标结论）：
 - qa Recall@5 = 100%（本地向量通道）
 - summary 证据可定位 100%，LLM 忠实度 91.9%
 - classification accuracy 77.8% / macro-F1 0.698
@@ -21,7 +21,15 @@
 - dedup 20 负例全对（无正例，P/R 不适用）
 - importance_rank NDCG@10 = 0.9176
 
-> 以上含 `label_source=baseline/model` 的产出基线，不构成人工金标达标结论（NFR-QUAL-03 仍为 ⬜）。
+**人工金标 v1（2026-12-22，标注人 userdodo3708，AI 辅助逐条原文核对）**：
+
+- 规模：64 条 `label_source=human`（dedup 30 / qa 9 / summary 9 / classification 9 / entity_extraction 6 / importance_rank 1），覆盖本地 9 篇真实文章；每条附核对依据于 `notes`。
+- 标注修正：classification 2 条（article 23 `research→paper`、article 29 `tool→application`）；entity 3 条（删非实体论文标题、删正文外作者名、`Gemma-2-9B`/`GPT-4o-mini` 按原文归一）；summary 9 条升级为 point+evidence 富格式（45 条证据全部经程序校验为原文逐字片段）；importance_rank 以编辑判断替换自洽基线排序。
+- 同批全量评估（140 例含 baseline 与合成夹具，`--task all --judge`，deepseek 系列真实模型）：qa Recall@5=0.4667；summary 证据可定位 100%、LLM 忠实度 87.8%；classification accuracy 53.3%（受 6 条合成夹具 baseline 误标拖累）；entity 落地率 92.7%；dedup 20 负例全对；importance_rank Spearman=-0.01（NDCG@10=0.88）。
+- `--compare --label-source human --json` 已可输出人工金标维度报告（qa/summary/classification/entity 四维对比，dedup/importance 尚不足两批次）。
+- 已知限制：dedup 金标暂无正例（唯一正例对来自合成夹具已剔除，待真实转载补充）；qa case 5/6 召回失败为检索问题而非标注问题；合成夹具文章（id 506-511）衍生的 76 条用例保留为 baseline 不进金标。
+
+> NFR-QUAL-03 目标值仍未全部达成（分类准确率、Spearman 等低于目标，且样本量小），状态保持 ⬜，以上为首批金标实测基线。
 
 ## 2. 运行与批次对比
 
@@ -52,7 +60,7 @@ python scripts/eval_labels.py --summary
 ```
 
 - `eval_cases.label_source`：`human` / `baseline` / `model`（迁移 0003）；索引 `(task_type, label_source)`。
-- 金标达标后，CI 门禁可切换为 `--label-source human`。
+- 2026-12-22 已完成首批人工金标 64 条（见 §1「人工金标 v1」）；CI 门禁切换为 `--label-source human` 待团队确认最小规模后执行。
 
 ## 4. 阈值校准与性能
 
